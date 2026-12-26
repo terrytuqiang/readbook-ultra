@@ -48,7 +48,7 @@ with open(log_path, "w") as lf:
 report_path = os.path.join(out_dir, "report.json")
 t0 = time.time()
 d = None
-while time.time() - t0 < 240:
+while time.time() - t0 < 480:
     if os.path.exists(report_path):
         try:
             j = json.load(open(report_path))

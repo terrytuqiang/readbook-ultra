@@ -34,6 +34,10 @@
 
   function fontStackOf(s) {
     if (!s) return '';
+    if (s.fontFamily && s.fontFamily.indexOf('sys:') === 0) {
+      const fam = s.fontFamily.slice(4).replace(/["'\\;{}]/g, '').trim().slice(0, 80);
+      return fam ? ('"' + fam + '","PingFang SC","Songti SC",sans-serif') : '';
+    }
     if (s.customFontFamily && String(s.customFontFamily).trim()) return String(s.customFontFamily).trim();
     if (s.fontFamily === 'book') return '';
     return FONT_STACKS[s.fontFamily] || '';
@@ -347,7 +351,7 @@ body.rb-vertical-scroll .rb-scroll-inner{writing-mode:vertical-rl;max-width:none
 
   if (typeof window !== 'undefined') {
     window.RBPagerCore = {
-      FONT_STACKS, computeLayout, buildSrcdoc, measurePages, pageOffsetPx,
+      FONT_STACKS, fontStackOf, computeLayout, buildSrcdoc, measurePages, pageOffsetPx,
       collectTextNodes, textOf, charOffsetAtPoint, pointAtCharOffset,
       rangeForSpan, charOffsetForPage, pageForCharOffset
     };

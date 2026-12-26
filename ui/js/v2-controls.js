@@ -224,7 +224,32 @@
     el.addEventListener('change', function () { apply(true); });
   }
 
+  var systemFontsLoaded = false;
+  function loadSystemFonts() {
+    if (systemFontsLoaded || !window.RBApi || !window.RBApi.invoke) return;
+    var sel = $('set-font-family');
+    if (!sel) return;
+    systemFontsLoaded = true;
+    window.RBApi.invoke('list_system_fonts', {}).then(function (list) {
+      if (!Array.isArray(list) || !list.length) return;
+      var old = document.getElementById('sys-fonts-optgroup');
+      if (old && old.parentNode) old.parentNode.removeChild(old);
+      var group = document.createElement('optgroup');
+      group.id = 'sys-fonts-optgroup';
+      group.label = '系统已安装字体（' + list.length + ' 款）';
+      for (var i = 0; i < list.length; i++) {
+        var opt = document.createElement('option');
+        opt.value = 'sys:' + list[i];
+        opt.textContent = list[i];
+        group.appendChild(opt);
+      }
+      sel.appendChild(group);
+      try { sync(appSettings()); } catch (_) {}
+    }).catch(function (e) { if (window.RBApi.log) window.RBApi.log('warn', '加载系统字体失败: ' + String(e)); });
+  }
+
   function bindSettings() {
+    loadSystemFonts();
     FIELDS.forEach(function (f) { bindField(f[0], f[1], f[2]); });
     bindCustomColor('set-custom-bg');
     bindCustomColor('set-custom-fg');
@@ -255,6 +280,16 @@
 
   function sync(settings) {
     var s = settings || appSettings();
+    if (s && s.fontFamily && s.fontFamily.indexOf('sys:') === 0) {
+      var fsel = $('set-font-family');
+      if (fsel && !fsel.querySelector('option[value="' + String(s.fontFamily).replace(/"/g, '') + '"]')) {
+        var placeholder = document.createElement('option');
+        placeholder.value = s.fontFamily;
+        placeholder.textContent = s.fontFamily.slice(4) + '（当前选择）';
+        placeholder.setAttribute('data-temp-font', '1');
+        fsel.appendChild(placeholder);
+      }
+    }
     FIELDS.forEach(function (f) { writeField($(f[0]), s[f[1]], f[2], f[0]); }); writeField($('set-eye-rest'), s.eyeRestMinutes, 'number'); writeField($('set-ui-theme'), s.uiTheme, 'string');
     writeField($('set-custom-bg'), s.customBg, 'string', 'set-custom-bg'); writeField($('set-custom-fg'), s.customFg, 'string', 'set-custom-fg');
     setText('set-font-size-val', s.fontSize + ' px'); setText('set-line-height-val', Number(s.lineHeight || 1.75).toFixed(2));

@@ -88,7 +88,7 @@
       const core = window.RBPagerCore || {};
       const stacks = core.FONT_STACKS || {};
       const custom = settings.customFontFamily ? String(settings.customFontFamily).trim() : '';
-      const family = custom || stacks[settings.fontFamily] || '';
+      const family = (typeof core.fontStackOf === 'function') ? core.fontStackOf(settings) : (custom || stacks[settings.fontFamily] || '');
       const bright = Math.max(0.5, 1 - ((settings.imageDim || 0) / 100) * 0.75);
       const px = (v) => (typeof v === 'number' ? v + 'px' : String(v));
       const lsRaw = settings.letterSpacing == null ? 0 : settings.letterSpacing;

@@ -4,7 +4,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 APP="src-tauri/target/release/bundle/macos/ReadBook Ultra.app"
 OUT_DIR="src-tauri/target/release/bundle/dmg"
-DMG="$OUT_DIR/ReadBook Ultra_1.0.0_x64.dmg"
+VER="$(python3 -c "import json;print(json.load(open('src-tauri/tauri.conf.json'))['version'])")"
+DMG="$OUT_DIR/ReadBook Ultra_${VER}_x64.dmg"
 if [ ! -d "$APP" ]; then
   echo "未找到 $APP，请先执行 make build" >&2
   exit 1

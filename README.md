@@ -9,7 +9,7 @@ ReadBook Ultra 是一款使用 **Rust + Tauri 2 + macOS 原生 WKWebView** 开�
 ## 立即打开与安装
 
 - **已安装到应用程序目录**：`/Applications/ReadBook Ultra.app`（已做 ad-hoc 签名并通过 `codesign --verify --deep` 校验，无 App Sandbox，直接双击即可运行）。
-- **DMG 安装镜像**：`src-tauri/target/release/bundle/dmg/ReadBook Ultra_1.0.0_x64.dmg`
+- **DMG 安装镜像**：`src-tauri/target/release/bundle/dmg/ReadBook Ultra_1.0.1_x64.dmg`
 - **从 GitHub 下载 DMG 后的首次打开**：因为本地构建未使用 Apple 开发者证书公证，浏览器下载后 macOS 会加上隔离属性。拖入“应用程序”后请在 Finder 中右键点“打开”，或在终端执行一次 `xattr -cr "/Applications/ReadBook Ultra.app"` 再双击即可正常运行。
 （已经 `hdiutil` 挂载验证，拖入 Applications 即可）。
 - **首次开箱体验**：作者本机已安装的副本里预置了若干本地无 DRM 书籍；从 Release 下载安装或自行编译的全新应用书库初始为空，可直接导入自己的书籍。若想快速体验全部格式，可运行 `python3 scripts/make_showcase_books.py /tmp/rb-demo-books` 生成原创演示 EPUB 与 PDF 后导入。点击「导入」、把文件/文件夹拖进窗口或在 Finder 右键“打开方式”均可继续添加书籍。
@@ -23,6 +23,9 @@ ReadBook Ultra 是一款使用 **Rust + Tauri 2 + macOS 原生 WKWebView** 开�
 
 ### 纸感阅读（自定义版心与字体排版，5 种翻页动画与右下折角拖拽）
 ![纸感阅读](docs/screenshots/02-reader-paper.png)
+
+### 系统字体支持（可列出并切换 macOS 已安装的 247 款字体族，图为切换至 Kaiti SC 楷体后效果，高亮随段落重排保留）
+![系统楷体字体应用效果](docs/screenshots/11-system-font-kaiti.png)
 
 ### 护眼模式与深色模式（深色不反色插图，暖色温滤光）
 ![豆绿护眼主题](docs/screenshots/04-reader-eye-care-green.png)
@@ -65,6 +68,7 @@ ReadBook Ultra 是一款使用 **Rust + Tauri 2 + macOS 原生 WKWebView** 开�
 ## 核心功能清单
 
 ### 翻页与阅读体验
+- **鼠标滚轮上下翻页**：分页模式下滚轮向下翻下一页、向上翻上一页（带防惯性连翻节流；连续滚动模式与侧栏/弹窗内保持自然滚动；`Ctrl`/`⌘`+滚轮缩放不拦截）。
 - **5 种翻页动画**：仿真卷曲（正反面双层 3D 纸页 + 动态明暗阴影 + 右下折角，实测纸背文字不镜像）、滑动、覆盖、淡入淡出、无动画；时长 150–800 ms 可调。
 - **1:1 跟手折角拖拽**：鼠标按住右下角折角向左拖动实时掀起纸页，松手按进度完成或回弹；也可点击页边箭头/底部翻页键/左右方向键/Space/Shift+Space/触控板双指横滑翻页。
 - **分页 / 连续滚动**随时切换（快捷键 `⌃⌘M`），分页模式支持**双栏对开**（宽窗口自动适配版心）。
@@ -75,7 +79,7 @@ ReadBook Ultra 是一款使用 **Rust + Tauri 2 + macOS 原生 WKWebView** 开�
 - **8 套主题**：纸白、暖纸（羊皮纸）、豆绿护眼、奶油、静灰、夜读、纯黑 OLED、跟随系统自动。
 - **深色模式不反色插图**：只改背景与字色，插图不做反相滤镜。
 - **暖色温防蓝光（0–60%）与软件亮度遮光（40–100%）**滑条、**20-20-20 护眼休息提醒**（可设 20/30/45 分钟或关闭）。
-- 字体（书籍字体/宋体/楷体/苹方/圆体/Georgia/等宽 + 自定义字体名）、字号、行距、段距、字距、版心宽度、页边距、两端对齐、首行缩进、竖排模式、书籍自带样式开关、纸张轻音（默认关闭）。
+- 字体（内置宋体/楷体/苹方/圆体等预设 + **自动列出 macOS 系统已安装的全部字体族**，通过 CoreText 读取并优先排列中文字体，选中即用并按新字体重排锚定页码）、字号、行距、段距、字距、版心宽度、页边距、两端对齐、首行缩进、竖排模式、书籍自带样式开关、纸张轻音（默认关闭）。
 
 ### 书签、批注、笔记与搜索
 - **一键书签**：`⌘D`、页角琥珀色丝带（点丝带移除）或顶栏书签按钮；书签在左栏「书签」标签页与书库「全部书签」中同步展示，支持重命名、跳转、删除。
@@ -123,12 +127,12 @@ ReadBook Ultra 是一款使用 **Rust + Tauri 2 + macOS 原生 WKWebView** 开�
 
 打包与安装产物：
 - 项目内 `.app`：`src-tauri/target/release/bundle/macos/ReadBook Ultra.app`
-- DMG：`src-tauri/target/release/bundle/dmg/ReadBook Ultra_1.0.0_x64.dmg`
+- DMG：`src-tauri/target/release/bundle/dmg/ReadBook Ultra_1.0.1_x64.dmg`
 
 ### 自动化测试说明
 
 - **Rust 测试**（`make test` 或 `cargo test --release`）：覆盖数据库 CRUD 与进度重开持久化、标准 CRC32 向量、合成 DRM MOBI/KFX 与 `encryption.xml` EPUB 拒绝、GBK/UTF-8 TXT 切章、真实样本解析与搜索基准、PDFKit 渲染与搜索坐标。真实样本默认目录为 `$HOME/Documents/Books`（也可通过环境变量 `RB_TEST_BOOKS_DIR` 指定；`RB_TEST_DOCX` 可额外指定 DOCX 测试稿，`RB_TEST_PDF` 指定 37 页中文测试 PDF；不存在的可选样本自动跳过，基础编码/CRC/DRM/SQLite 测试不依赖外部文件）。
-- **真实 WKWebView E2E（13 个场景）**：运行 `./scripts/run_e2e.sh` 即可一键执行——脚本先调用 `scripts/make_demo_samples.py` 生成确定性的原创 EPUB/DOCX/GBK TXT/PDF 测试样本，并自动在本机书目录（若存在）寻找可选 AZW3/MOBI 样本通过环境变量 `RB_E2E_EXTRA_PATHS` 注入；随后用隔离的临时数据库目录启动应用，驱动真实界面并输出逐项 PASS/FAIL 报告。应用只有设置了环境变量 `RB_E2E=1` 才会启用测试脚本注入与 `e2e_snapshot` 离屏截图能力；正常双击启动不会执行任何外部脚本。
+- **真实 WKWebView E2E（15 个场景）**：运行 `./scripts/run_e2e.sh` 即可一键执行——脚本先调用 `scripts/make_demo_samples.py` 生成确定性的原创 EPUB/DOCX/GBK TXT/PDF 测试样本，并自动在本机书目录（若存在）寻找可选 AZW3/MOBI 样本通过环境变量 `RB_E2E_EXTRA_PATHS` 注入；覆盖书库、翻页动画、护眼主题、书签持久化、选区高亮、笔记抽屉、搜索、脚注、PDF 渲染、Kindle 真解析、DOCX/GBK、进度恢复、系统字体切换、鼠标滚轮翻页与节流等场景。随后用隔离的临时数据库目录启动应用，驱动真实界面并输出逐项 PASS/FAIL 报告。应用只有设置了环境变量 `RB_E2E=1` 才会启用测试脚本注入与 `e2e_snapshot` 离屏截图能力；正常双击启动不会执行任何外部脚本。
 - **重拍 README 截图**：运行 `./scripts/capture_screenshots.sh`，脚本通过 `scripts/make_showcase_books.py` 生成纯原创几何封面示例书并离屏截取 9 张界面功能图到 `docs/screenshots/`。
 
 ## 数据与缓存位置

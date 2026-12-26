@@ -1193,3 +1193,96 @@ pub async fn e2e_snapshot(app: AppHandle, name: String) -> Result<String, String
         Err("仅支持 macOS 截图".into())
     }
 }
+
+
+#[cfg(target_os = "macos")]
+fn collect_system_font_families() -> Vec<String> {
+    use objc2::runtime::AnyObject;
+    use std::ffi::CStr;
+
+    #[link(name = "CoreText", kind = "framework")]
+    unsafe extern "C" {
+        fn CTFontManagerCopyAvailableFontFamilyNames() -> *const std::ffi::c_void;
+    }
+    #[link(name = "CoreFoundation", kind = "framework")]
+    unsafe extern "C" {
+        fn CFRelease(cf: *const std::ffi::c_void);
+    }
+
+    let mut out: Vec<String> = Vec::new();
+    unsafe {
+        let arr = CTFontManagerCopyAvailableFontFamilyNames();
+        if !arr.is_null() {
+            let obj = arr as *mut AnyObject;
+            let count: usize = objc2::msg_send![obj, count];
+            for i in 0..count {
+                let s_obj: *mut AnyObject = objc2::msg_send![obj, objectAtIndex: i];
+                if s_obj.is_null() {
+                    continue;
+                }
+                let utf8: *const std::os::raw::c_char = objc2::msg_send![s_obj, UTF8String];
+                if utf8.is_null() {
+                    continue;
+                }
+                if let Ok(s) = CStr::from_ptr(utf8).to_str() {
+                    let name = s.trim();
+                    if !name.is_empty()
+                        && !name.starts_with('.')
+                        && !name.contains("Emoji")
+                    {
+                        out.push(name.to_string());
+                    }
+                }
+            }
+            CFRelease(arr);
+        }
+    }
+    out.sort_by(|a, b| a.to_lowercase().cmp(&b.to_lowercase()));
+    out.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
+
+    let preferred = [
+        "PingFang SC", "Songti SC", "Kaiti SC", "Heiti SC", "Yuanti SC",
+        "STSong", "STKaiti", "STHeiti", "Hiragino Sans GB", "Hiragino Mincho ProN",
+        "Noto Sans CJK SC", "Noto Serif CJK SC", "Source Han Sans SC", "Source Han Serif SC",
+        "Lantinghei SC", "Libian SC", "Wawati SC", "Xingkai SC", "Weibei SC", "Baoli SC",
+        "Hannotate SC", "Hanzipen SC", "Songti TC", "PingFang TC", "PingFang HK", "Kaiti TC",
+    ];
+    let mut front: Vec<String> = Vec::new();
+    for p in preferred {
+        if let Some(pos) = out.iter().position(|x| x.eq_ignore_ascii_case(p)) {
+            front.push(out.remove(pos));
+        }
+    }
+    let mut cjk = Vec::new();
+    let mut rest = Vec::new();
+    for x in out {
+        let lower = x.to_lowercase();
+        let is_cjk = ["SC", "TC", "CN", "CJK", "Hei", "Song", "Kai", "Fang", "Min", "Gothic"]
+            .iter()
+            .any(|k| x.contains(k))
+            || lower.contains("song")
+            || lower.contains("hei")
+            || lower.contains("kai");
+        if is_cjk {
+            cjk.push(x);
+        } else {
+            rest.push(x);
+        }
+    }
+    front.extend(cjk);
+    front.extend(rest);
+    front
+}
+
+#[tauri::command]
+pub fn list_system_fonts() -> Result<Vec<String>, String> {
+    #[cfg(target_os = "macos")]
+    {
+        static CACHE: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+        return Ok(CACHE.get_or_init(collect_system_font_families).clone());
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        Ok(Vec::new())
+    }
+}

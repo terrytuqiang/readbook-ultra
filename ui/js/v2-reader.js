@@ -505,7 +505,48 @@
       f.onload=()=>{let ok=false;try{const pages=PC().measurePages(f.contentDocument,S.layout);if(pages>0){S.pageCounts.set(idx,pages);S.bgMeasured=(S.bgMeasured||0)+1;ok=true;}}catch(e){logErr(e);}try{f.remove();}catch(_){}if(S.bgFrame===f)S.bgFrame=null;if(S.active){if(ok)afterPosition(false);else scheduleBgMeasure();}};
       f.srcdoc=PC().buildSrcdoc({bodyHtml:sec.bodyHtml,cssText:sec.cssText||'',settings:settings(),palette:palette(),layout:S.layout,vertical:false});}).catch(()=>{S.bgMeasured=(S.bgMeasured||0)+1;scheduleBgMeasure();});}
   function renderProgressMarks(){const box=$('rd-progress-marks');if(!box)return;box.innerHTML='';let acc=0,total=0;const n=Math.min(60,secList().length);for(let i=0;i<secList().length;i++)total+=secWeight(i);for(let i=1;i<n;i++){acc+=secWeight(i-1);const d=document.createElement('div');d.className='progress-mark';d.style.left=(total?acc/total*100:0)+'%';box.appendChild(d);}}
-  function afterPosition(saveIt){if(!S.active)return;applySummary(calcSummary());try{if(S.marks)S.marks.renderHighlights();}catch(_){}refreshBookmarkUi(true);try{if(window.RBReaderShell&&window.RBReaderShell.onPositionChanged)window.RBReaderShell.onPositionChanged();}catch(_){}try{if(window.RBReaderControls&&window.RBReaderControls.sync)window.RBReaderControls.sync(settings());}catch(_){}prefetchAround();if(saveIt)queueSaveProgress();savePageCountsSoon();scheduleBgMeasure();}
+    let wheelAcc = 0, wheelLastTs = 0, wheelLockUntil = 0, wheelResetTimer = null;
+  function onWheelTurnPage(e) {
+    if (!S.active) return;
+    if (e.ctrlKey || e.metaKey) return;
+    const t = e.target && e.target.closest ? e.target.closest('#rd-sidebar, .reader-sidebar, #rd-style-popover, #rd-theme-popover, #rd-goto-popover, #rd-more-menu, #rd-footnote-popover, #rd-notes-drawer, .notes-drawer, .reader-notes-drawer, .reader-popover, .modal, .modal-body') : null;
+    if (t) return;
+    const s = settings();
+    const pdfScroll = S.isPdf && S.pdf && S.pdf.layout === 'scroll';
+    const flowScroll = !S.isPdf && (s.flowMode === 'scroll' || s.verticalWriting);
+    if (pdfScroll || flowScroll) return;
+    const dx = Number(e.deltaX) || 0, dyRaw = Number(e.deltaY) || 0;
+    if (Math.abs(dx) > 20 && Math.abs(dx) > Math.abs(dyRaw)) return;
+    const dy = e.deltaMode === 1 ? dyRaw * 32 : (e.deltaMode === 2 ? dyRaw * 600 : dyRaw);
+    if (Math.abs(dy) < 1) return;
+    e.preventDefault();
+    const now = Date.now();
+    if (now < wheelLockUntil) return;
+    if (now - wheelLastTs > 200) wheelAcc = 0;
+    wheelLastTs = now;
+    wheelAcc += dy;
+    if (wheelResetTimer) clearTimeout(wheelResetTimer);
+    wheelResetTimer = setTimeout(function () { wheelAcc = 0; }, 220);
+    if (Math.abs(wheelAcc) >= 50) {
+      const forward = wheelAcc > 0;
+      wheelAcc = 0;
+      wheelLockUntil = now + 480;
+      if (forward) doFlip(1); else doFlip(-1);
+    }
+  }
+  function bindWheelPaging() {
+    const outerArea = document.getElementById('rd-stage-area') || document.getElementById('reader-root');
+    if (outerArea && !outerArea._rbWheelPagingBound) {
+      outerArea._rbWheelPagingBound = true;
+      outerArea.addEventListener('wheel', onWheelTurnPage, { passive: false });
+    }
+    const doc = S.st && S.st.doc;
+    if (doc && !doc._rbWheelPagingBound) {
+      doc._rbWheelPagingBound = true;
+      doc.addEventListener('wheel', onWheelTurnPage, { passive: false });
+    }
+  }
+function afterPosition(saveIt){if(!S.active)return;applySummary(calcSummary());try{bindWheelPaging();}catch(_){}try{if(S.marks)S.marks.renderHighlights();}catch(_){}refreshBookmarkUi(true);try{if(window.RBReaderShell&&window.RBReaderShell.onPositionChanged)window.RBReaderShell.onPositionChanged();}catch(_){}try{if(window.RBReaderControls&&window.RBReaderControls.sync)window.RBReaderControls.sync(settings());}catch(_){}prefetchAround();if(saveIt)queueSaveProgress();savePageCountsSoon();scheduleBgMeasure();}
   function showFootnote(html, ev) { const pop=$('rd-footnote-popover'); if(!pop)return; pop.innerHTML='<div class="rb-footnote-body">'+html+'</div>'; pop.style.position='fixed'; const w=Math.min(420,window.innerWidth-32); pop.style.width=w+'px'; pop.style.left=clamp((ev&&ev.clientX||100)-40,16,Math.max(16,window.innerWidth-w-16))+'px'; pop.style.top=clamp((ev&&ev.clientY||100)+14,16,Math.max(16,window.innerHeight-240))+'px'; pop.hidden=false; pop.classList.remove('hidden'); }
   function bindIframeLinks() {
     const doc=S.st&&S.st.doc; if(!doc||doc._rbLinksBound)return; doc._rbLinksBound=true;

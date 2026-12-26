@@ -10,7 +10,7 @@
 | Rust 单元测试（release） | SQLite 书签/批注 CRUD 与计数、设置与页数缓存读写、进度持久化跨重开、PDFKit 真实 PDF 渲染 | **4 / 4 通过** |
 | Rust 集成测试（release，`src-tauri/tests/integration_formats.rs`） | CRC32 标准向量、合成加密 MOBI/KFX 拒绝、带 `encryption.xml`（含 `enc:` 前缀）EPUB DRM 拒绝、PDFKit 37 页 PDF 渲染/搜索框选坐标、7 本真实书籍解析与搜索基准、SQLite 进度持久化、UTF-8 与 GBK TXT 横排切章 | **7 / 7 通过** |
 | 转换缓存 ZIP CRC 校验 | 用 Python 标准库 `zipfile.testzip()` 严格校验软件生成的内部 EPUB 缓存每个条目 CRC32 | **6 / 6 文件全部合法，0 损坏** |
-| 真实 WKWebView 端到端测试（`tests/e2e_suite.js`，运行最终 `.app` 二进制） | 13 大场景覆盖书库导入/封面协议/视图切换/搜索过滤、EPUB 分页与 3D 翻页旋转角实测、护眼绿/深色切换与字号重排锚定、书签丝带切换与重开持久化、选区浮条/高亮落库/右侧抽屉笔记保存、书内搜索/脚注气泡、PDF 原版面 `rbpdf://` 渲染/翻页/缩放/搜索坐标框、AZW3(KF8 HUFF/CDIC) 与 MOBI 真解析、DOCX 表格与 GB18030 TXT 渲染、进度落盘与重开恢复 | **13 / 13 通过（0 失败）** |
+| 真实 WKWebView 端到端测试（`tests/e2e_suite.js`，运行最终 `.app` 二进制） | 13 大场景覆盖书库导入/封面协议/视图切换/搜索过滤、EPUB 分页与 3D 翻页旋转角实测、护眼绿/深色切换与字号重排锚定、书签丝带切换与重开持久化、选区浮条/高亮落库/右侧抽屉笔记保存、书内搜索/脚注气泡、PDF 原版面 `rbpdf://` 渲染/翻页/缩放/搜索坐标框、AZW3(KF8 HUFF/CDIC) 与 MOBI 真解析、DOCX 表格与 GB18030 TXT 渲染、进度落盘与重开恢复 | **15 / 15 通过（0 失败，v1.0.1 新增系统字体与滚轮翻页 2 项用例）** |
 | 视觉与产物验证 | WKWebView `takeSnapshot` 离屏实拍 10 张界面与功能图（存于 `docs/screenshots/`），逐张人工检查排版、翻页正反面文字方向、高亮覆盖、主题配色；`codesign --verify --deep` 验证签名；`hdiutil attach -readonly` 挂载 DMG 检查目录结构并卸载 | **全部通过** |
 
 ## 2. 后端真实书籍解析与搜索基准（release 测试输出）
@@ -58,3 +58,9 @@
 5. **3D 翻页纸背文字镜像与空白**：WebKit 对共面 3D 正反面处理依赖 `backface-visibility` 易串面 —— 改为在翻页循环、起始帧和 1:1 折角拖拽中根据精确旋转角（`> -90°` 与 `≤ -90°`）显式切换正反面 `display/visibility`，背面装入对侧章节内容与正确偏移，翻页前后两面文字均正向清晰。
 6. **高亮伪元素在离屏/复杂多栏下不稳定**：改用页面裁剪容器 `.rb-clip` 内的绝对定位高亮矩形层（`range.getClientRects()` 计算、裁剪区外剔除、`pointer-events:none`、随页码位置刷新），**完全不改动正文 DOM 节点、不改变分页**，任何环境都稳定着色且文字清晰可读。
 7. **防误读**:无 DRM 破解功能；`encryption.xml`（兼容 `enc:` 命名空间前缀）与 Kindle `DRMION`/`bcDRMScheme`/MOBI DRM 记录预检拒绝并返回 `[DRM]` 分类错误码供前端展示合法引导。
+
+
+## 6. v1.0.1 功能回归记录
+
+- **系统字体**：通过 CoreText `CTFontManagerCopyAvailableFontFamilyNames` 读取系统已安装字体族（本机实测去重后 **247 款**，过滤隐藏点开头字体与 Emoji，优先排列中文字体族并缓存）。`pager-core.fontStackOf` 统一供初始样式与 `stage.applySettings` 使用，避免运行时样式回退旧字体；切换系统字体后重排签名触发 `relayoutPage` 并按字符偏移锚定页码，实测切至 `Kaiti SC` 后正文 `computed font-family` 为 `"Kaiti SC", ...` 且原有高亮位置不漂移。
+- **鼠标滚轮翻页**：在内嵌正文 `contentDocument` 与外层舞台同时绑定 `{ passive: false }` 滚轮监听（修复原先只在外层监听且只处理横向 `deltaX` 导致正文滚轮无效的问题）。采用 50px 累积阈值、200ms 手势间隔重置与 480ms 翻页冷却抑制触控板惯性连翻；连续滚动模式、侧栏/弹窗滚轮、`Ctrl`/`⌘`+滚轮均不拦截。E2E 实测：单次向下滚 120px 由 `{sec:2,page:0}` 翻到 `{sec:2,page:1}`，同拍连发 8 次滚轮最多只前进约 1 页，向上滚 120px 精确回到 `{sec:2,page:1}`。

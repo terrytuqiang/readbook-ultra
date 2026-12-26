@@ -130,7 +130,8 @@ pub fn run() {
             commands::save_text_file,
             commands::app_start_info,
             commands::frontend_log,
-            commands::e2e_snapshot
+            commands::e2e_snapshot,
+            commands::list_system_fonts
         ])
         .setup(|app| {
             #[cfg(target_os = "macos")]

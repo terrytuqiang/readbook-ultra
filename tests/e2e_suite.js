@@ -452,6 +452,82 @@
     return { books: RBApp.books.length };
   });
 
+  await runCase('14-系统字体列表与切换排版', async () => {
+    await openBookByIdAndWait(sampleBooks.epub.id);
+    await sleep(300);
+    const fonts = await invoke('list_system_fonts', {});
+    assert(Array.isArray(fonts) && fonts.length >= 30, '系统字体列表数量异常: ' + (fonts && fonts.length));
+    await waitFor(() => {
+      const sel = document.getElementById('set-font-family');
+      const opts = sel ? sel.querySelectorAll('#sys-fonts-optgroup option') : [];
+      return opts.length >= 30 ? true : null;
+    }, 8000, '字体下拉框加载系统字体');
+    const fam = fonts.find((f) => /Kaiti SC/i.test(f)) || fonts.find((f) => /Songti SC|PingFang SC|Heiti SC/i.test(f)) || fonts[0];
+    await RBApp.updateSettings({ fontFamily: 'sys:' + fam, customFontFamily: '' });
+    await sleep(700);
+    const selVal = document.getElementById('set-font-family').value;
+    assert(selVal === 'sys:' + fam, '下拉框选中值未同步: ' + selVal);
+    const d = frameDoc();
+    const flowEl = d.getElementById('rb-base-flow');
+    const computedFF = d.defaultView.getComputedStyle(flowEl).fontFamily || '';
+    assert(computedFF.indexOf(fam) >= 0, '正文实际 font-family 未应用系统字体: ' + computedFF + ' 期望含 ' + fam);
+    await snap('14-system-font-applied');
+    await RBApp.updateSettings({ fontFamily: 'serif' });
+    await sleep(300);
+    return { systemFontCount: fonts.length, selectedFamily: fam, computedFontFamily: computedFF };
+  });
+
+  await runCase('15-鼠标滚轮上下翻页与防连翻节流', async () => {
+    await RBApp.updateSettings({ flowMode: 'page', verticalWriting: false, animDuration: 300, fontFamily: 'serif' });
+    await sleep(500);
+    const S = window.RBReader.state;
+    // Ensure we are on a section with >= 2 pages
+    if (S.pagesInSec < 2) {
+      await RBReader.jumpTo({ sectionIndex: Math.min(2, S.info.sections.length - 1), charOffset: 0 });
+      await sleep(500);
+    }
+    function fireWheel(dy) {
+      const dd = frameDoc();
+      const target = dd.querySelector('#rb-base-flow p') || dd.body;
+      const ev = new (dd.defaultView.WheelEvent)('wheel', { deltaY: dy, deltaMode: 0, bubbles: true, cancelable: true, clientX: 320, clientY: 260 });
+      target.dispatchEvent(ev);
+      return ev.defaultPrevented;
+    }
+    const pos0 = { sec: S.curSec, page: S.curPage };
+    const prevented = fireWheel(120);
+    assert(prevented, '分页模式下滚轮应阻止默认滚动行为');
+    await waitFor(() => { const st = window.RBReader.state; return st.curSec > pos0.sec || (st.curSec === pos0.sec && st.curPage > pos0.page); }, 8000, '滚轮向下翻页生效');
+    await sleep(700);
+    const pos1 = { sec: S.curSec, page: S.curPage };
+
+    // Burst of wheel events in one tick must only turn at most one page
+    for (let i = 0; i < 8; i++) fireWheel(120);
+    await sleep(1200);
+    const pos2 = { sec: S.curSec, page: S.curPage };
+    const burstOk = pos2.sec === pos1.sec ? pos2.page <= pos1.page + 1 : (pos2.sec === pos1.sec + 1);
+    assert(burstOk, '一次惯性滚轮连翻多页（节流失效）: pos1=' + JSON.stringify(pos1) + ' pos2=' + JSON.stringify(pos2));
+
+    // Wheel up flips back (query fresh DOM node in current document)
+    fireWheel(-120);
+    await waitFor(() => { const st = window.RBReader.state; return st.curSec < pos2.sec || (st.curSec === pos2.sec && st.curPage < pos2.page); }, 10000, '滚轮向上翻回上一页');
+    await sleep(300);
+    const posBack = { sec: window.RBReader.state.curSec, page: window.RBReader.state.curPage };
+
+    // Continuous scroll mode must NOT intercept wheel
+    await RBApp.updateSettings({ flowMode: 'scroll' });
+    await waitFor(() => window.RBReader.state.mountedMode === 'scroll', 12000, '进入连续滚动模式');
+    await sleep(300);
+    const d2 = frameDoc();
+    const evScroll = new (d2.defaultView.WheelEvent)('wheel', { deltaY: 120, deltaMode: 0, bubbles: true, cancelable: true, clientX: 320, clientY: 260 });
+    d2.body.dispatchEvent(evScroll);
+    assert(!evScroll.defaultPrevented, '连续滚动模式下滚轮不应被翻页拦截');
+    await RBApp.updateSettings({ flowMode: 'page' });
+    await waitFor(() => window.RBReader.state.mountedMode === 'page', 12000, '回到分页模式');
+    await sleep(200);
+    await Promise.race([backLib(), sleep(8000)]);
+    return { preventedDefault: prevented, pos0, pos1, pos2AfterBurst: pos2, posAfterWheelUp: posBack, scrollModeUnprevented: !evScroll.defaultPrevented };
+  });
+
   report.done = true;
   report.finishedAt = new Date().toISOString();
   await saveReport();
