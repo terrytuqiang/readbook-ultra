@@ -1,0 +1,11 @@
+[package]
+name = "fumi-office"
+version = "0.0.1"
+edition = "2024"
+rust-version = "1.88"
+license = "MIT OR Apache-2.0"
+description = "Vendored fumi-office (pinned commit ef85c2bc)"
+
+[dependencies]
+fumi-core = { path = "../fumi-core", features = ["xml-tree"] }
+fumi-text = { path = "../fumi-text", default-features = false }

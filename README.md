@@ -1,0 +1,167 @@
+# ReadBook Ultra
+
+> 为阅读而生，而非为管理而生 —— **秒开、轻盈、护眼、有翻书的手感。**
+
+ReadBook Ultra 是一款使用 **Rust + Tauri 2 + macOS 原生 WKWebView** 开发的本地电子书阅读器（Intel x86_64 原生 Mach-O，主程序仅约 12.9 MB，DMG 安装包约 5.7 MB）。
+
+它针对当前阅读器常见痛点设计：Electron 阅读器捆绑 Chromium 内存动辄上 GB、PDF 阅读器只抽纯文本丢版面、Kindle 格式支持停留在 2009 年的假解析、批注重排后漂移、退出重开丢进度。
+
+## 立即打开与安装
+
+- **已安装到应用程序目录**：`/Applications/ReadBook Ultra.app`（已做 ad-hoc 签名并通过 `codesign --verify --deep` 校验，无 App Sandbox，直接双击即可运行）。
+- **DMG 安装镜像**：`src-tauri/target/release/bundle/dmg/ReadBook Ultra_1.0.0_x64.dmg`
+- **从 GitHub 下载 DMG 后的首次打开**：因为本地构建未使用 Apple 开发者证书公证，浏览器下载后 macOS 会加上隔离属性。拖入“应用程序”后请在 Finder 中右键点“打开”，或在终端执行一次 `xattr -cr "/Applications/ReadBook Ultra.app"` 再双击即可正常运行。
+（已经 `hdiutil` 挂载验证，拖入 Applications 即可）。
+- **首次开箱体验**：作者本机已安装的副本里预置了若干本地无 DRM 书籍；从 Release 下载安装或自行编译的全新应用书库初始为空，可直接导入自己的书籍。若想快速体验全部格式，可运行 `python3 scripts/make_showcase_books.py /tmp/rb-demo-books` 生成原创演示 EPUB 与 PDF 后导入。点击「导入」、把文件/文件夹拖进窗口或在 Finder 右键“打开方式”均可继续添加书籍。
+
+## 界面与功能实拍（真实 WKWebView 运行截图）
+
+> 以下截图中的书籍均为 `scripts/make_showcase_books.py` 程序自动生成的纯原创几何封面演示书与自制矢量 PDF（不含第三方出版社版权封面，不含个人私有书目），可用 `./scripts/capture_screenshots.sh` 一键重拍。
+
+### 书库（现代融合标题栏 + 左侧栏 + 封面网格 + 继续阅读）
+![书库网格](docs/screenshots/01-bookshelf.png)
+
+### 纸感阅读（自定义版心与字体排版，5 种翻页动画与右下折角拖拽）
+![纸感阅读](docs/screenshots/02-reader-paper.png)
+
+### 护眼模式与深色模式（深色不反色插图，暖色温滤光）
+![豆绿护眼主题](docs/screenshots/04-reader-eye-care-green.png)
+
+![深色夜读主题](docs/screenshots/05-reader-dark.png)
+
+### 选中即高亮胶囊浮条 + 无漂移高亮（绝对定位高亮层，不改 DOM 不挤动分页）
+![选区浮条](docs/screenshots/06-selection-toolbar.png)
+
+![高亮应用](docs/screenshots/07-highlight-applied.png)
+
+### 右侧笔记抽屉 + 页角书签丝带与书签面板
+![右侧笔记抽屉](docs/screenshots/08-note-drawer.png)
+
+![书签丝带与书签列表](docs/screenshots/09-bookmarks-ribbon-and-panel.png)
+
+### PDF 原版面（macOS 系统 PDFKit 渲染，不抽纯文本）
+![PDF 原版面](docs/screenshots/10-pdf-reader.png)
+
+## 支持格式与 Kindle / DRM 边界（诚实说明）
+
+| 格式 | 支持程度 | 实现说明与边界 |
+|---|---|---|
+| **EPUB 2 / 3** | 完整支持（无 DRM） | mmap 原文件、先读 ZIP 中央目录与 OPF/NCX/NAV；章节与图片懒加载；支持目录层级、内嵌图片、IDPF/Adobe 标准内嵌字体解混淆、封面提取、超大 HTML 自动切虚拟小节。带 `encryption.xml` 加密的 DRM EPUB 明确拒绝并给出提示。 |
+| **PDF** | 完整支持 | 直接调用 macOS 系统 **PDFKit** 原版面渲染为 PNG（通过自定义 `rbpdf://` 二进制协议传给 `<img>`），保留原图表与排版；专用串行工作线程 + 48 页 LRU 缓存 + 邻页低优先级预取；支持大纲目录、密码解锁、全文搜索及页面命中高亮框、单页/双页/连续滚动、缩放、旋转、裁白边。 |
+| **MOBI / PRC** | 完整支持（无 DRM） | 纯 Rust 解析 PalmDB/PalmDOC 压缩（含 HUFF/CDIC）、EXTH 元数据、`filepos`/`recindex` 链接与图片、目录索引，转换为合法 CRC32 的内部 EPUB 缓存落盘并 **mmap**，二次打开毫秒级。自动从 `《书名》...作者：xxx` 文件名智能清洗标题与作者。 |
+| **AZW / AZW3 (KF8)** | 完整支持（无 DRM） | 支持纯 KF8 与 MOBI6+KF8 合体（BOUNDARY）书、HUFF/CDIC 解压、SKEL/FRAG 碎片骨架重组、`kindle:pos`/`embed`/`flow` 引用重写、内嵌字体 FONT 解压与解混淆。 |
+| **TXT** | 完整支持 | BOM 识别（UTF-8/16/32）→ 严格 UTF-8 → `chardetng` + GB18030 回退，支持 GBK/GB2312/BIG5 等中文编码（实测无乱码）；智能识别“第X章/回”等目录并去假目录页；**默认横排**，也可手动切竖排。 |
+| **DOCX** | 完整支持 | 纯 Rust 解析标题层级目录、粗斜体/上下标、列表、表格、超链接、书签、脚注/尾注、ruby 注音。 |
+| **DOC / ODT / RTF** | 支持 | `.doc` 调用 macOS 自带 `textutil` 转换；`.odt` / `.rtf` 内置纯 Rust 解析（含中文代码页解码）。 |
+| **Kindle `.kfx`** | 非 DRM 单体尽力支持 | 预检 DRM 标记后，对单体非 DRM CONT KFX 用 MIT 许可的 `ebook-rs` 解析；多文件 `.kfx-zip`、分片目录或复杂转换可在软件内一键调用本机已安装 Calibre 的 `ebook-convert`（若已安装）。 |
+| **FB2 / Markdown / HTML** | 附加支持 | 本地解析转换后统一排版。 |
+
+### 关于 DRM（版权保护）的重要声明
+
+- **本项目绝不破解、绕过或移除 DRM**。
+- 从 Amazon Kindle 商店购买并下载的**带 DRM 加密**的 `.azw3`/`.mobi`/`.kfx` 书籍无法直接在本软件中阅读。遇到这类文件（以及带 DRM 的 EPUB），软件会**明确弹出 DRM 保护提示**，并提供“在 Finder 中显示”、“用系统默认应用（如官方 Kindle 应用）打开”等合法途径。
+- 请使用您自己合法拥有、无 DRM 加密的电子书文件导入阅读。
+
+## 核心功能清单
+
+### 翻页与阅读体验
+- **5 种翻页动画**：仿真卷曲（正反面双层 3D 纸页 + 动态明暗阴影 + 右下折角，实测纸背文字不镜像）、滑动、覆盖、淡入淡出、无动画；时长 150–800 ms 可调。
+- **1:1 跟手折角拖拽**：鼠标按住右下角折角向左拖动实时掀起纸页，松手按进度完成或回弹；也可点击页边箭头/底部翻页键/左右方向键/Space/Shift+Space/触控板双指横滑翻页。
+- **分页 / 连续滚动**随时切换（快捷键 `⌃⌘M`），分页模式支持**双栏对开**（宽窗口自动适配版心）。
+- **重排不丢位置**：书签与阅读进度以 DOM 字符偏移 + 前后文上下文记录，调整字号、行距、窗口大小后自动锚定回原段落（实测偏移误差在段落内）。
+- **会话与页数**：最多保留 5 个书籍会话（LRU），自动切分超大章节并后台异步预统计页数与章节阅读时间估算，不卡首屏。
+
+### 护眼与排版
+- **8 套主题**：纸白、暖纸（羊皮纸）、豆绿护眼、奶油、静灰、夜读、纯黑 OLED、跟随系统自动。
+- **深色模式不反色插图**：只改背景与字色，插图不做反相滤镜。
+- **暖色温防蓝光（0–60%）与软件亮度遮光（40–100%）**滑条、**20-20-20 护眼休息提醒**（可设 20/30/45 分钟或关闭）。
+- 字体（书籍字体/宋体/楷体/苹方/圆体/Georgia/等宽 + 自定义字体名）、字号、行距、段距、字距、版心宽度、页边距、两端对齐、首行缩进、竖排模式、书籍自带样式开关、纸张轻音（默认关闭）。
+
+### 书签、批注、笔记与搜索
+- **一键书签**：`⌘D`、页角琥珀色丝带（点丝带移除）或顶栏书签按钮；书签在左栏「书签」标签页与书库「全部书签」中同步展示，支持重命名、跳转、删除。
+- **选区胶囊浮条**：选中文字弹出悬浮胶囊条，提供 4 色高亮、下划线、写笔记、复制、关闭；最近一次使用的颜色高亮标记。
+- **零位移高亮渲染**：高亮与下划线通过页面裁剪层中的绝对定位矩形绘制（基于 `Range.getClientRects()`），**不拆分或包裹正文 DOM 节点**，因此绝不改变分页与行宽，调整字号后按字符偏移重新定位。
+- **右侧笔记抽屉**：编辑笔记、修改颜色、重命名标题、跳转原文、删除，自动保存到本地 SQLite；支持跨书按颜色筛选批注、导出 Markdown / JSON（弹窗选择保存路径）。
+- **五合一左侧导航栏**：目录（多级缩进、当前章高亮）/ 缩略图（章节预览）/ 书签 / 批注（颜色筛选）/ 书内检索。
+- **书内搜索 `⌘F`**：打开即自动聚焦输入框，实时检索显示前后文片段与 `当前 / 总数` 计数，`Enter`/`Shift+Enter` 或 `⌘G`/`⇧⌘G` 上下跳转；PDF 命中直接在页面上画高亮框。
+- **脚注气泡弹窗**：点击正文尾注/脚注角标弹出悬浮气泡卡片展示注释内容，不跳转离开当前页。
+- **跳转历史**：`⌘[` / `⌘]` 在目录跳转、搜索跳转、脚注跳转等历史位置间后退/前进。
+
+## 快捷键速查
+
+| 快捷键 | 功能 |
+|---|---|
+| `←` / `→`、`Space` / `Shift+Space`、`PgUp` / `PgDn` | 翻页（自动尊重书籍左右阅读方向） |
+| `⌘D` | 添加 / 移除当前页书签 |
+| `⌥H`（Option+H） | 用上次的颜色高亮当前选区（避免与 macOS 隐藏应用的 `⌘H` 冲突） |
+| `⌘T` / `⇧⌘T` | 目录抽屉 / 缩略图抽屉 |
+| `⇧⌘B` / `⇧⌘N` | 书签列表 / 批注列表 |
+| `⌘F`，`Enter` / `Shift+Enter` | 书内搜索（自动聚焦），下一处 / 上一处 |
+| `⌘[` / `⌘]` | 跳转历史后退 / 前进 |
+| `⌃⌘M` | 分页 / 连续滚动切换 |
+| `⌘+` / `⌘-` / `⌘0` | 字号缩放（PDF 下为页面缩放） |
+| `⌘O` / `⌘⇧O` | 直接打开文件阅读 / 导入到书库 |
+| `⌘,` | 设置面板 |
+| `⌘⏎` | 原生全屏切换（也可点击顶栏全屏按钮） |
+| `Esc` | 逐级关闭弹窗/抽屉/搜索或退出全屏；无弹层时返回书库 |
+
+## 常用构建、测试与打包命令
+
+本机 Cargo 位于 `~/.cargo/bin`（非交互 shell 默认 PATH 不含它），请用仓库自带 Makefile / 脚本（已自动 `export PATH`）。
+
+    # 开发模式运行（直接加载静态 ui/，无需起 Python 服务器）
+    make dev
+
+    # 发布构建，生成签名好的 .app
+    make build
+
+    # 用 hdiutil 生成拖放式 .dmg（无需 Finder AppleScript 权限，稳定可靠）
+    make dmg
+
+    # 全部单元测试与真实格式集成测试（release）
+    make test
+
+打包与安装产物：
+- 项目内 `.app`：`src-tauri/target/release/bundle/macos/ReadBook Ultra.app`
+- DMG：`src-tauri/target/release/bundle/dmg/ReadBook Ultra_1.0.0_x64.dmg`
+
+### 自动化测试说明
+
+- **Rust 测试**（`make test` 或 `cargo test --release`）：覆盖数据库 CRUD 与进度重开持久化、标准 CRC32 向量、合成 DRM MOBI/KFX 与 `encryption.xml` EPUB 拒绝、GBK/UTF-8 TXT 切章、真实样本解析与搜索基准、PDFKit 渲染与搜索坐标。真实样本默认目录为 `$HOME/Documents/Books`（也可通过环境变量 `RB_TEST_BOOKS_DIR` 指定；`RB_TEST_DOCX` 可额外指定 DOCX 测试稿，`RB_TEST_PDF` 指定 37 页中文测试 PDF；不存在的可选样本自动跳过，基础编码/CRC/DRM/SQLite 测试不依赖外部文件）。
+- **真实 WKWebView E2E（13 个场景）**：运行 `./scripts/run_e2e.sh` 即可一键执行——脚本先调用 `scripts/make_demo_samples.py` 生成确定性的原创 EPUB/DOCX/GBK TXT/PDF 测试样本，并自动在本机书目录（若存在）寻找可选 AZW3/MOBI 样本通过环境变量 `RB_E2E_EXTRA_PATHS` 注入；随后用隔离的临时数据库目录启动应用，驱动真实界面并输出逐项 PASS/FAIL 报告。应用只有设置了环境变量 `RB_E2E=1` 才会启用测试脚本注入与 `e2e_snapshot` 离屏截图能力；正常双击启动不会执行任何外部脚本。
+- **重拍 README 截图**：运行 `./scripts/capture_screenshots.sh`，脚本通过 `scripts/make_showcase_books.py` 生成纯原创几何封面示例书并离屏截取 9 张界面功能图到 `docs/screenshots/`。
+
+## 数据与缓存位置
+
+- **SQLite 数据库（WAL 模式）**：`~/Library/Application Support/com.readbookultra.reader/readbook-ultra.db`（书籍索引、阅读进度、书签、高亮、笔记、页数缓存、全局设置）。
+- **转换缓存与封面缩略图**：`~/Library/Caches/com.readbookultra.reader/`（`converted/` 存放转换后的无压缩内部 EPUB 供 mmap 秒开，`covers/` 存放 360×500 JPEG 封面缩略图，`frontend.log` 为前端错误日志）。
+- **隐私与本地性**：完全本地离线运行，不上传任何书籍内容或阅读记录，不追踪；引用原文件路径，移除书库记录不删除原文件。
+
+## 性能数据摘要（本机实测，详见 docs/BENCHMARKS.md）
+
+- 非 DRM KF8/AZW3（HUFF/CDIC《地下铁道》）：元数据探测 **0.2 ms**，首次转换并打开 **10.7 ms**，缓存二次打开 **0.2 ms**，书内搜索前 50 条命中 **2.1 ms**。
+- 11.4–13.4 MB 大型 MOBI：首开含转换 **~0.95 s**，缓存二开 **0.33–0.41 s**，50 条搜索命中 **~5.8 ms**。
+- 8.5 MB 大 TXT（自动切出 2009 章）：首开转换 **2.18 s**，缓存二开 **152 ms**，单章读取 **0.01 ms**，搜索 **1.1 ms**。
+- 8.5 MB TXT 之外的标准 EPUB（《地下铁道》）：整书会话打开 **0.6 ms**；18.7 MB 解压 HTML 的巨型单文件 EPUB 自动切为 122 个虚拟小节，打开不到 1 秒。
+- 书库静置总 RSS（含 3 个 macOS 系统 WebKit 辅助进程）约 **303 MB**（主 Rust 进程 RSS 约 107 MB）；主可执行文件 **12.9 MB**、DMG **5.7 MB**。
+
+## 架构与目录结构
+
+- `src-tauri/src/formats.rs`：魔数/扩展格式识别、DRM 预检、Kindle PalmDB/EXTH 快速探测、MOBI/AZW3/Office/TXT/KFX 转无压缩缓存 EPUB、封面提取与编码识别。
+- `src-tauri/src/session.rs`：mmap 后端抽象、虚拟小节切分（>700KB 大 HTML 切片为 ~100KB 小节）、`SourceBodyCache` 源文复用缓存、TOC 映射、多线程并行书内搜索、PDF 会话封装。
+- `src-tauri/src/pdf_engine.rs`：PDFKit 专用 `rb-pdfkit-worker` 串行线程、页面 PNG 渲染与 LRU、大纲/页标签/搜索高亮框、密码解锁。
+- `src-tauri/src/db.rs` / `cover.rs` / `protocol.rs` / `commands.rs` / `lib.rs`：SQLite WAL 数据层、封面 JPEG 缩略缓存、`rbres://` 与 `rbpdf://` 自定义协议、全部异步 Tauri 命令与 `RunEvent::Opened` 文件关联处理。
+- `ui/`：无框架原生 HTML/CSS/JS 前端（`v2-api.js` 桥接与主题、`v2-library.js` 书库、`v2-pager-core.js` 多栏测量、`v2-stage.js` 3D 翻页舞台、`v2-pdf.js` PDF 视图、`v2-marks.js` 书签/高亮/笔记、`v2-controls.js` 设置与工具栏、`v2-reader*.js` 阅读器壳层）。
+- `vendor/fumi/`：固定 commit `ef85c2bc…` 内嵌的纯 Rust 解析库（MIT OR Apache-2.0），本地补丁（真实 IEEE CRC32、`dcterms:modified`、标识符后缀、纯路径依赖）与许可证见 `vendor/fumi/PROVENANCE.md` 与 `LICENSE-*`。
+
+## 离线可复现构建与镜像配置
+
+- 项目内 `.cargo/config.toml` **仅对本项目**配置了中科大 USTC crates 稀疏镜像（实测本机直连 `crates.io` 超时停滞，而 USTC 镜像可达 2.8 MB/s）。若在网络直连正常的海外环境构建，删除该文件即可使用官方 crates.io 源；未修改用户全局 `~/.cargo` 配置。
+- 所有 Rust git 依赖均避免使用（本机全局 git 配置了失效的 URL 重写代理），纯 Rust EPUB/MOBI/DOCX 解析器已 vendor 到 `vendor/fumi`，`Cargo.lock` 已锁定版本。
+- `tauri.conf.json` 设置 `signingIdentity: "-"` 做本地 ad-hoc 签名、关闭 App Sandbox 与 hardened runtime，方便本地直接分发使用；未使用 Apple 开发者证书公证（首次在 Finder 中如被 Gatekeeper 拦截，可右键点“打开”一次即可，本机直接编译/拷贝则直接可运行）。
+
+## 许可与版权说明
+
+- 项目代码采用 MIT OR Apache-2.0 双许可。
+- `vendor/fumi` 来自开源项目 fumi（MIT OR Apache-2.0），保留原 LICENSE 文件与来源说明；`ebook-rs`（MIT，仅非 DRM KFX 解析）、`rusqlite`、`image`、`objc2` 等遵循各自开源协议。
+- PDFKit、WKWebView、`textutil` 为 macOS 系统自带框架与工具。

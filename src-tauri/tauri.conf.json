@@ -1,0 +1,134 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "ReadBook Ultra",
+  "version": "1.0.0",
+  "identifier": "com.readbookultra.reader",
+  "build": {
+    "frontendDist": "../ui",
+    "beforeDevCommand": "",
+    "beforeBuildCommand": ""
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "label": "main",
+        "title": "ReadBook Ultra",
+        "width": 1360,
+        "height": 880,
+        "minWidth": 880,
+        "minHeight": 600,
+        "center": true,
+        "resizable": true,
+        "fullscreen": false,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
+        "visible": true,
+        "backgroundColor": "#F5F2EC"
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self' ipc: http://ipc.localhost; script-src 'self' ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: rbres: http://rbres.localhost rbpdf: http://rbpdf.localhost asset: http://asset.localhost; font-src 'self' data: rbres: http://rbres.localhost; connect-src 'self' ipc: http://ipc.localhost rbres: http://rbres.localhost rbpdf: http://rbpdf.localhost; media-src 'self' rbres:; object-src 'none'; base-uri 'self'",
+      "dangerousDisableAssetCspModification": false
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "app"
+    ],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.png"
+    ],
+    "category": "Education",
+    "shortDescription": "极速、低占用、护眼的电子书阅读器",
+    "longDescription": "ReadBook Ultra：Rust 驱动的本地电子书阅读器，原生支持 EPUB、PDF、MOBI、AZW/AZW3、TXT、DOCX、KFX（非 DRM）等格式，3D 翻页动画、护眼主题、书签与高亮笔记。",
+    "copyright": "Copyright © 2026 ReadBook Ultra",
+    "macOS": {
+      "signingIdentity": "-",
+      "hardenedRuntime": false,
+      "entitlements": null,
+      "minimumSystemVersion": "12.0"
+    },
+    "fileAssociations": [
+      {
+        "ext": [
+          "epub"
+        ],
+        "name": "EPUB eBook",
+        "description": "EPUB 电子书",
+        "role": "Viewer",
+        "mimeType": "application/epub+zip"
+      },
+      {
+        "ext": [
+          "mobi",
+          "prc"
+        ],
+        "name": "Mobipocket eBook",
+        "description": "Kindle / Mobipocket 电子书",
+        "role": "Viewer"
+      },
+      {
+        "ext": [
+          "azw",
+          "azw3"
+        ],
+        "name": "Kindle eBook",
+        "description": "Amazon Kindle AZW / KF8 电子书",
+        "role": "Viewer"
+      },
+      {
+        "ext": [
+          "kfx"
+        ],
+        "name": "Kindle KFX eBook",
+        "description": "Amazon Kindle KFX 电子书（非 DRM）",
+        "role": "Viewer"
+      },
+      {
+        "ext": [
+          "pdf"
+        ],
+        "name": "PDF Document",
+        "description": "PDF 文档",
+        "role": "Viewer",
+        "mimeType": "application/pdf"
+      },
+      {
+        "ext": [
+          "txt"
+        ],
+        "name": "Plain Text",
+        "description": "纯文本电子书",
+        "role": "Viewer",
+        "mimeType": "text/plain"
+      },
+      {
+        "ext": [
+          "docx",
+          "doc",
+          "odt",
+          "rtf"
+        ],
+        "name": "Document",
+        "description": "文本文档（Word / ODT / RTF）",
+        "role": "Viewer"
+      },
+      {
+        "ext": [
+          "fb2",
+          "md"
+        ],
+        "name": "eBook / Markdown",
+        "description": "FB2 或 Markdown 电子书",
+        "role": "Viewer"
+      }
+    ]
+  },
+  "plugins": {}
+}

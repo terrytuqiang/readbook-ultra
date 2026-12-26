@@ -1,0 +1,11 @@
+[package]
+name = "fumi-mobi"
+version = "0.0.1"
+edition = "2024"
+rust-version = "1.88"
+license = "MIT OR Apache-2.0"
+description = "Vendored fumi-mobi (pinned commit ef85c2bc)"
+
+[dependencies]
+fumi-core = { path = "../fumi-core" }
+miniz_oxide = { version = "0.9", default-features = false, features = ["with-alloc"] }

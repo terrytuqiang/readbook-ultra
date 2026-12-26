@@ -1,0 +1,11 @@
+[package]
+name = "fumi-epub"
+version = "0.0.1"
+edition = "2024"
+rust-version = "1.88"
+license = "MIT OR Apache-2.0"
+description = "Vendored fumi-epub (pinned commit ef85c2bc)"
+
+[dependencies]
+fumi-core = { path = "../fumi-core" }
+quick-xml = "0.42"

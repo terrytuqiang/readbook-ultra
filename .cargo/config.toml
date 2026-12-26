@@ -1,0 +1,11 @@
+# 本机直连 crates.io 出现 IPv4 超时与 IPv6 连接后停滞（实测 10s 0 字节），
+# 中科大 crates.io 稀疏索引 + crate 镜像实测约 2.8 MB/s。
+# 仅对本项目生效，不修改用户全局 ~/.cargo 配置；海外环境删除本文件即可直连官方源。
+[source.crates-io]
+replace-with = 'ustc'
+
+[source.ustc]
+registry = "sparse+https://mirrors.ustc.edu.cn/crates.io-index/"
+
+[net]
+retry = 5

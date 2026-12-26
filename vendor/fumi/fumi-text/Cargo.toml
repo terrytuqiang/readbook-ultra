@@ -1,0 +1,15 @@
+[package]
+name = "fumi-text"
+version = "0.0.1"
+edition = "2024"
+rust-version = "1.88"
+license = "MIT OR Apache-2.0"
+description = "Vendored fumi-text (pinned commit ef85c2bc)"
+
+[features]
+default = []
+markdown = ["dep:pulldown-cmark"]
+
+[dependencies]
+fumi-core = { path = "../fumi-core" }
+pulldown-cmark = { version = "0.13", default-features = false, features = ["html"], optional = true }
