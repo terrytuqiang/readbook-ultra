@@ -44,10 +44,15 @@
           <button id="lib-import-folder-btn" class="icon-btn" title="导入文件夹"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" ><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/><line x1="12" y1="11" x2="12" y2="16"/><line x1="9.5" y1="13.5" x2="14.5" y2="13.5"/></svg></button>
           <button id="lib-import-btn" class="btn btn-primary" title="导入书籍 (⌘⇧O)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" ><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg><span>导入</span></button>
           <button id="lib-settings-btn" class="icon-btn" title="设置 (⌘,)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" ><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg></button>
-        </div>
-      </header>
+          </div>
+          <div class="win-controls" id="lib-win-controls" role="group" aria-label="窗口控制">
+            <button type="button" class="win-ctrl-btn win-min-btn" data-win-action="minimize" title="最小化" aria-label="最小化"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="5" y1="12" x2="19" y2="12"/></svg></button>
+            <button type="button" class="win-ctrl-btn win-max-btn" data-win-action="toggle-maximize" title="最大化" aria-label="最大化或还原"><svg class="ico-max" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="5" y="5" width="14" height="14" rx="1.5"/></svg><svg class="ico-restore" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M9 15H5.5A1.5 1.5 0 0 1 4 13.5v-8A1.5 1.5 0 0 1 5.5 4h8A1.5 1.5 0 0 1 15 5.5V9M10.5 9h8a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5h-8a1.5 1.5 0 0 1-1.5-1.5v-8A1.5 1.5 0 0 1 10.5 9Z"/></svg></button>
+            <button type="button" class="win-ctrl-btn win-close-btn" data-win-action="close" title="关闭" aria-label="关闭窗口"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg></button>
+          </div>
+        </header>
 
-      <div class="lib-body">
+        <div class="lib-body">
         <aside id="lib-sidebar" class="lib-sidebar">
           <div class="lib-side-group">
             <div class="lib-side-heading">书库</div>
@@ -195,6 +200,11 @@
                 <button class="menu-item" data-rd-action="calibre-convert">用本机 Calibre 转换并阅读（非 DRM）</button>
               </div>
             </div>
+            <div class="win-controls" id="rd-win-controls" role="group" aria-label="窗口控制">
+              <button type="button" class="win-ctrl-btn win-min-btn" data-win-action="minimize" title="最小化" aria-label="最小化"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="5" y1="12" x2="19" y2="12"/></svg></button>
+              <button type="button" class="win-ctrl-btn win-max-btn" data-win-action="toggle-maximize" title="最大化" aria-label="最大化或还原"><svg class="ico-max" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="5" y="5" width="14" height="14" rx="1.5"/></svg><svg class="ico-restore" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M9 15H5.5A1.5 1.5 0 0 1 4 13.5v-8A1.5 1.5 0 0 1 5.5 4h8A1.5 1.5 0 0 1 15 5.5V9M10.5 9h8a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5h-8a1.5 1.5 0 0 1-1.5-1.5v-8A1.5 1.5 0 0 1 10.5 9Z"/></svg></button>
+              <button type="button" class="win-ctrl-btn win-close-btn" data-win-action="close" title="关闭" aria-label="关闭窗口"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg></button>
+            </div>
           </div>
         </header>
 
@@ -335,7 +345,7 @@
 
         <!-- 排版弹层 -->
         <div id="rd-style-popover" class="reader-popover style-popover hidden">
-          <div class="popover-head"><strong>排版与翻页</strong><span class="popover-hint">实时预览 · 不丢当前位置</span></div>
+          <div class="popover-head"><div class="popover-head-text"><strong>排版与翻页</strong><span class="popover-hint">实时预览 · 不丢当前位置</span></div><button type="button" class="popover-close" id="rd-style-popover-close" data-popover-close="rd-style-popover" title="关闭排版面板" aria-label="关闭排版面板"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg></button></div>
           <div id="rd-style-controls" class="popover-body">
             <div class="setting-row"><label>正文字体</label>
               <select id="set-font-family" class="select-full">
@@ -383,7 +393,7 @@
 
         <!-- 护眼主题弹层 -->
         <div id="rd-theme-popover" class="reader-popover theme-popover hidden">
-          <div class="popover-head"><strong>护眼与主题</strong><span class="popover-hint">深色模式不反色插图</span></div>
+          <div class="popover-head"><div class="popover-head-text"><strong>护眼与主题</strong><span class="popover-hint">深色模式不反色插图</span></div><button type="button" class="popover-close" id="rd-theme-popover-close" data-popover-close="rd-theme-popover" title="关闭主题面板" aria-label="关闭主题面板"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg></button></div>
           <div class="popover-body">
             <div class="theme-swatch-grid">
               <button class="theme-swatch ts-paper" data-theme="paper"><span>纸白</span></button>
@@ -424,7 +434,7 @@
 
         <!-- 页码跳转弹层 -->
         <div id="rd-goto-popover" class="reader-popover goto-popover hidden">
-          <div class="popover-head"><strong>跳转</strong></div>
+          <div class="popover-head"><div class="popover-head-text"><strong>跳转</strong></div><button type="button" class="popover-close" id="rd-goto-popover-close" data-popover-close="rd-goto-popover" title="关闭跳转面板" aria-label="关闭跳转面板"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg></button></div>
           <div class="goto-row">
             <input id="rd-goto-input" type="text" placeholder="页码（如 120）或百分比（如 45%）" />
             <button id="rd-goto-btn" class="btn btn-primary btn-sm">前往</button>

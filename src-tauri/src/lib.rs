@@ -184,7 +184,8 @@ pub fn run() {
             commands::app_start_info,
             commands::frontend_log,
             commands::e2e_snapshot,
-            commands::list_system_fonts
+            commands::list_system_fonts,
+            commands::window_action
         ])
         .setup(|app| {
             let _ = app;

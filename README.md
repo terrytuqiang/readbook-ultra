@@ -49,6 +49,8 @@ ReadBook Ultra 是一款使用 **Rust + Tauri 2** 开发的本地电子书阅读
 
 ## Windows 10/11 构建、测试与安装
 
+> **当前版本 v1.0.2**：主界面顶栏内嵌标准最小化 / 最大化（还原）/ 关闭按钮（Windows 采用无边框一体化顶栏，支持拖拽移动、双击最大化、边框缩放）；字体排版与护眼主题弹层新增 × 关闭按钮并支持点击面板外任意位置（含正文区域）关闭；字体切换改为即选即生效（所见即所得自动重排锚定，无需刷新）。Windows 与 macOS 共用代码同步适配。详细逐项根因与改动记录见 [CHANGELOG.md](CHANGELOG.md)。
+
 前置条件：Windows 10 (1809+) / Windows 11、Rust MSVC 工具链（`rustup` 默认 `x86_64-pc-windows-msvc`）、Visual Studio 2022 Build Tools（C++ 工作负载）、WebView2 Runtime（Windows 11 及新版 Windows 10 已预装）、Node.js（仅用于运行 Tauri CLI 打包）与 Python 3（生成测试样书）。
 
 ```powershell
@@ -71,12 +73,13 @@ cargo test --release --manifest-path src-tauri/Cargo.toml -- --nocapture
 
 Windows 端安装后（NSIS 按当前用户安装，默认目录 `%LOCALAPPDATA%\ReadBook Ultra\`）：目录内含 `readbook-ultra.exe`、`pdfium.dll` 与许可证文件、`uninstall.exe`，开始菜单创建 `ReadBook Ultra` 快捷方式，并注册 `.epub` / `.pdf` 等文件关联（双击经命令行参数冷启动直接阅读，已运行时经单实例转发在原窗口打开）。数据库位于 `%APPDATA%\com.readbookultra.reader\readbook-ultra.db`，转换缓存与封面缩略图位于 `%LOCALAPPDATA%\com.readbookultra.reader\Cache\`。详见 [docs/WINDOWS.md](docs/WINDOWS.md)。
 
-### Windows 安装版实拍（Windows 11 原生窗口 + WebView2 GPU 渲染）
+### Windows 界面实拍（v1.0.2：内嵌窗口按钮 / 弹层关闭 / 字体即时预览 / PDFium 原版面）
 
-![Windows 安装版书库（冷启动重开持久化）](docs/screenshots-windows/01-library-installed.png)
+![Windows 书库主界面（顶栏右侧内嵌最小化/最大化/关闭按钮）](docs/screenshots-windows/01-library-installed.png)
 
-![Windows 安装版 PDF 原版面（PDFium 渲染）](docs/screenshots-windows/02-pdf-pdfium-installed.png)
+![字体选择楷体后正文立即变楷体（× 关闭按钮 + 面板外点击关闭）](docs/screenshots-windows/03-font-wysiwyg-popover-close.png)
 
+![PDF 原版面（PDFium 渲染）](docs/screenshots-windows/02-pdf-pdfium-installed.png)
 ## 支持格式与 Kindle / DRM 边界（诚实说明）
 
 | 格式 | 支持程度 | 实现说明与边界 |

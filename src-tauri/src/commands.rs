@@ -1091,6 +1091,38 @@ pub async fn is_fullscreen(app: AppHandle) -> Result<bool, String> {
     window.is_fullscreen().map_err(|e| e.to_string())
 }
 
+/// Cross-platform window controls for the in-app titlebar buttons (Windows & macOS).
+#[tauri::command]
+pub async fn window_action(app: AppHandle, action: String) -> Result<serde_json::Value, String> {
+    let win = app
+        .get_webview_window("main")
+        .ok_or_else(|| "找不到主窗口".to_string())?;
+    match action.as_str() {
+        "query" => {}
+        "minimize" => win.minimize().map_err(|e| e.to_string())?,
+        "unminimize" => win.unminimize().map_err(|e| e.to_string())?,
+        "maximize" => win.maximize().map_err(|e| e.to_string())?,
+        "unmaximize" => win.unmaximize().map_err(|e| e.to_string())?,
+        "toggle_maximize" => {
+            if win.is_maximized().unwrap_or(false) {
+                win.unmaximize().map_err(|e| e.to_string())?;
+            } else {
+                win.maximize().map_err(|e| e.to_string())?;
+            }
+        }
+        "close" => {
+            win.close().map_err(|e| e.to_string())?;
+            return Ok(serde_json::json!({ "closed": true }));
+        }
+        other => return Err(format!("未知窗口操作：{}", other)),
+    }
+    Ok(serde_json::json!({
+        "maximized": win.is_maximized().unwrap_or(false),
+        "minimized": win.is_minimized().unwrap_or(false),
+        "fullscreen": win.is_fullscreen().unwrap_or(false),
+    }))
+}
+
 #[tauri::command]
 pub async fn save_text_file(path: String, content: String) -> Result<(), String> {
     if let Some(parent) = Path::new(&path).parent() {

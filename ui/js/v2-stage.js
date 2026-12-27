@@ -152,10 +152,11 @@
         live.id = 'rb-live-type';
         (this.doc.head || this.doc.documentElement).appendChild(live);
       }
-      const flowFamily = settings.fontFamily === 'book' && !custom ? 'inherit' : (family || 'inherit');
+      const isBookFont = settings.fontFamily === 'book' && !custom;
+      const flowFamily = isBookFont ? 'inherit' : (family || 'inherit');
       const indent = settings.textIndent ? '2em' : '0';
       const rules = [
-        '.rb-flow { font-family: ' + flowFamily + ' !important; font-size: ' + fontSize + ' !important; line-height: ' + lineHeight + ' !important; letter-spacing: ' + ls + ' !important; font-weight: ' + fontWeight + ' !important; text-align: ' + textAlign + ' !important; color: ' + fontColor + ' !important; }',
+        '.rb-flow { font-size: ' + fontSize + ' !important; line-height: ' + lineHeight + ' !important; letter-spacing: ' + ls + ' !important; font-weight: ' + fontWeight + ' !important; text-align: ' + textAlign + ' !important; color: ' + fontColor + ' !important; }',
         '.rb-flow p { margin: 0 0 ' + para + 'em 0 !important; text-indent: ' + indent + ' !important; }',
         '.rb-flow h1, .rb-flow h2, .rb-flow h3, .rb-flow h4, .rb-flow h5, .rb-flow h6 { text-indent: 0 !important; }',
         '.rb-flow h1 { font-size: 1.5em !important; }',
@@ -164,9 +165,12 @@
         '.rb-flow a { color: ' + linkColor + ' !important; }',
         '.rb-flow img { filter: brightness(' + bright + ') !important; }'
       ];
-      if (settings.fontFamily === 'book') {
-        rules.push('.rb-flow p, .rb-flow span, .rb-flow div { font-family: inherit !important; }');
-      }
+      // 关键修复（Windows 与 macOS 共用）：字体必须同步覆盖 .rb-flow 与 .rb-scroll-inner 下的
+      // 段落/行内子元素（与 buildReaderCss 中硬编码选择器完全对齐，并置于末尾确保同优先级后写胜出），
+      // 否则 #rb-reader-style 初次挂载写入的 p/div/span 字体永远不会随下拉选择变化（假生效）。
+      if (!isBookFont && this.doc.body) this.doc.body.style.fontFamily = flowFamily;
+      const ffTargets = '.rb-flow, .rb-flow p, .rb-flow div, .rb-flow span, .rb-flow li, .rb-flow blockquote, .rb-scroll-inner, .rb-scroll-inner p, .rb-scroll-inner div, .rb-scroll-inner span, .rb-scroll-inner li, .rb-scroll-inner blockquote';
+      rules.push(ffTargets + ' { font-family: ' + flowFamily + ' !important; }');
       live.textContent = rules.join('\n');
     }
 

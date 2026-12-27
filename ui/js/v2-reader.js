@@ -550,7 +550,9 @@
   }
   // 键盘事件在 iframe 内不会冒泡到顶层 window，需在每个 iframe Document 上单独绑定一次
   function bindIframeKeyboardDoc(doc) {
-    if (!doc || doc === document || doc._rbKeyPagingBound || !doc.addEventListener) return;
+    if (!doc || doc === document || !doc.addEventListener) return;
+    try { if (window.RBReaderControls && typeof window.RBReaderControls.bindDoc === 'function') window.RBReaderControls.bindDoc(doc); } catch (_) {}
+    if (doc._rbKeyPagingBound) return;
     doc._rbKeyPagingBound = true;
     doc.addEventListener('keydown', (e) => {
       if (window.RBReaderShell && typeof window.RBReaderShell.handleKeydown === 'function') {

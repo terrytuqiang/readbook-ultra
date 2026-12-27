@@ -127,16 +127,42 @@
       });
     });
 
-    document.addEventListener('pointerdown', function (e) {
-      var target = e.target;
-      if (!target || typeof target.closest !== 'function') return;
-      if (target.closest('.reader-popover') || target.closest('#rd-more-menu')) return;
-      var onTrigger = TRIGGER_IDS.concat(['rd-progress-label']).some(function (id) {
-        var btn = $(id);
-        return !!btn && (btn === target || btn.contains(target));
+    // 关闭按钮（×）点击退出：不触发外层冒泡与拖拽
+    Array.prototype.forEach.call(document.querySelectorAll('[data-popover-close]'), function (btn) {
+      btn.addEventListener('click', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        closePopovers();
       });
-      if (!onTrigger) closePopovers();
     });
+
+    // 外部点击关闭同时绑定到顶层文档与阅读器 iframe 内部文档
+    // （正文在 #rd-frame 内，iframe 内点击不会冒泡到顶层 document，此前点击正文无法关闭弹层）
+    bindOutsideDoc(document);
+    var frameEl = $('rd-frame');
+    if (frameEl) {
+      frameEl.addEventListener('load', function () {
+        try { bindOutsideDoc(frameEl.contentDocument); } catch (_) {}
+      });
+      try { if (frameEl.contentDocument) bindOutsideDoc(frameEl.contentDocument); } catch (_) {}
+    }
+  }
+
+  function bindOutsideDoc(doc) {
+    if (!doc || typeof doc.addEventListener !== 'function' || doc._rbPopoverOutsideBound) return;
+    doc._rbPopoverOutsideBound = true;
+    doc.addEventListener('pointerdown', onOutsidePointerDown, false);
+  }
+
+  function onOutsidePointerDown(e) {
+    var target = e.target;
+    if (!target || typeof target.closest !== 'function') return;
+    if (target.closest('.reader-popover') || target.closest('#rd-more-menu')) return;
+    var onTrigger = TRIGGER_IDS.concat(['rd-progress-label']).some(function (id) {
+      var btn = $(id);
+      return !!btn && (btn === target || btn.contains(target));
+    });
+    if (!onTrigger) closePopovers();
   }
 
   function bindActions() {
@@ -241,6 +267,7 @@
         var opt = document.createElement('option');
         opt.value = 'sys:' + list[i];
         opt.textContent = list[i];
+        opt.style.fontFamily = '"' + String(list[i]).replace(/"/g, '') + '"';
         group.appendChild(opt);
       }
       sel.appendChild(group);
@@ -250,6 +277,19 @@
 
   function bindSettings() {
     loadSystemFonts();
+    // 字体下拉每一项用它自身的字体栈渲染（下拉框内即可预览）
+    try {
+      var ffSel = $('set-font-family');
+      if (ffSel) {
+        Array.prototype.forEach.call(ffSel.querySelectorAll('option[value]'), function (opt) {
+          var val = opt.getAttribute('value');
+          if (val && val !== 'book' && window.RBPagerCore && typeof window.RBPagerCore.fontStackOf === 'function') {
+            var st = window.RBPagerCore.fontStackOf({ fontFamily: val });
+            if (st) opt.style.fontFamily = st;
+          }
+        });
+      }
+    } catch (_) {}
     FIELDS.forEach(function (f) { bindField(f[0], f[1], f[2]); });
     bindCustomColor('set-custom-bg');
     bindCustomColor('set-custom-fg');
@@ -317,7 +357,7 @@
   function updateEyeRest(minutes) { if (eyeTimer) { clearTimeout(eyeTimer); eyeTimer = null; } eyeMinutes = Number(minutes) || 0; if (eyeMinutes > 0) scheduleEyeRest(eyeMinutes); }
   function notifyActivity() { if (eyeTimer) api.updateEyeRest(eyeMinutes); }
 
-  var api = { init: init, sync: sync, closePopovers: closePopovers, updateEyeRest: updateEyeRest, notifyActivity: notifyActivity };
+  var api = { init: init, sync: sync, closePopovers: closePopovers, bindDoc: bindOutsideDoc, updateEyeRest: updateEyeRest, notifyActivity: notifyActivity };
   function init(nextHooks) {
     hooks = nextHooks || {}; if (bound) return api; bound = true;
     bindPopovers(); bindActions(); bindSettings(); api.sync(appSettings()); api.updateEyeRest(Number(appSettings().eyeRestMinutes) || 0); return api;

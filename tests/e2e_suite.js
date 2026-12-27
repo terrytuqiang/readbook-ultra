@@ -490,6 +490,10 @@
     const flowEl = d.getElementById('rb-base-flow');
     const computedFF = d.defaultView.getComputedStyle(flowEl).fontFamily || '';
     assert(computedFF.indexOf(fam) >= 0, '正文实际 font-family 未应用系统字体: ' + computedFF + ' 期望含 ' + fam);
+    const pEl14 = d.querySelector('#rb-base-flow p');
+    assert(pEl14, '未找到正文 <p> 段落用于字体所见即所得校验');
+    const pFF14 = d.defaultView.getComputedStyle(pEl14).fontFamily || '';
+    assert(pFF14.indexOf(fam) >= 0, '正文 <p> 段落 font-family 未同步系统字体（假生效回归检查）: ' + pFF14 + ' 期望含 ' + fam);
     await snap('14-system-font-applied');
     await RBApp.updateSettings({ fontFamily: 'serif' });
     await sleep(300);
@@ -545,6 +549,123 @@
     await sleep(200);
     await Promise.race([backLib(), sleep(8000)]);
     return { preventedDefault: prevented, pos0, pos1, pos2AfterBurst: pos2, posAfterWheelUp: posBack, scrollModeUnprevented: !evScroll.defaultPrevented };
+  });
+
+  await runCase('16-窗口控制按钮弹层关闭与字体即选即用', async () => {
+    async function waitAsync(fn, ms, label) {
+      const t0 = Date.now();
+      while (Date.now() - t0 < (ms || 8000)) {
+        try { const v = await fn(); if (v) return v; } catch (_) {}
+        await sleep(150);
+      }
+      throw new Error('等待超时: ' + (label || ''));
+    }
+    await backLib();
+    await RBApp.updateSettings({ autoHideToolbar: false });
+    await sleep(300);
+
+    // 1) 书库顶栏与阅读器顶栏内嵌窗口控制按钮齐全
+    const libCtrls = document.getElementById('lib-win-controls');
+    const rdCtrls = document.getElementById('rd-win-controls');
+    assert(libCtrls && rdCtrls, '缺少书库或阅读器内嵌窗口控制组');
+    const libMin = libCtrls.querySelector('[data-win-action="minimize"]');
+    const libMax = libCtrls.querySelector('[data-win-action="toggle-maximize"]');
+    const libClose = libCtrls.querySelector('[data-win-action="close"]');
+    assert(libMin && libMax && libClose, '书库内嵌最小化/最大化/关闭按钮不完整');
+    assert(rdCtrls.querySelector('[data-win-action="minimize"]') && rdCtrls.querySelector('[data-win-action="close"]'), '阅读器内嵌窗口按钮不完整');
+
+    // 2) 最大化 -> 还原（按钮点击与图标状态同步）
+    const qs0 = await invoke('window_action', { action: 'query' });
+    if (qs0 && qs0.maximized) { await invoke('window_action', { action: 'toggle_maximize' }); await sleep(350); }
+    libMax.click();
+    await waitAsync(async () => {
+      const s = await invoke('window_action', { action: 'query' });
+      return s.maximized === true && libMax.classList.contains('is-maximized') ? s : null;
+    }, 8000, '点击内嵌最大化按钮后窗口最大化且图标切换');
+    libMax.click();
+    await waitAsync(async () => {
+      const s = await invoke('window_action', { action: 'query' });
+      return s.maximized === false && !libMax.classList.contains('is-maximized') ? s : null;
+    }, 8000, '再次点击按钮后窗口还原且图标恢复');
+
+    // 3) 最小化按钮与恢复
+    libMin.click();
+    const sMin = await waitAsync(async () => {
+      const s = await invoke('window_action', { action: 'query' });
+      return s.minimized === true ? s : null;
+    }, 8000, '点击内嵌最小化按钮后窗口最小化');
+    await invoke('window_action', { action: 'unminimize' });
+    await waitAsync(async () => {
+      const s = await invoke('window_action', { action: 'query' });
+      return s.minimized === false ? s : null;
+    }, 8000, '最小化后窗口恢复显示');
+    await sleep(500);
+
+    // 4) 打开 EPUB，验证主题与字体弹层的 × 按钮与“点击面板外（含正文 iframe 内）关闭”
+    await openBookByIdAndWait(sampleBooks.epub.id);
+    await sleep(500);
+    const themePop = document.getElementById('rd-theme-popover');
+    const stylePop = document.getElementById('rd-style-popover');
+    const themeClose = document.getElementById('rd-theme-popover-close');
+    const styleClose = document.getElementById('rd-style-popover-close');
+    assert(themeClose && styleClose, '主题或字体面板缺少 × 关闭按钮');
+
+    document.getElementById('rd-theme-btn').click();
+    await sleep(200);
+    assert(themePop && !themePop.classList.contains('hidden'), '点击主题图标后主题面板未打开');
+    themeClose.click();
+    await sleep(150);
+    assert(themePop.classList.contains('hidden'), '点击主题面板 × 按钮后未关闭');
+
+    document.getElementById('rd-theme-btn').click();
+    await sleep(200);
+    assert(!themePop.classList.contains('hidden'), '重新打开主题面板失败');
+    const ddOut = frameDoc();
+    const pOut = ddOut.querySelector('#rb-base-flow p') || ddOut.body;
+    const PEv = ddOut.defaultView.PointerEvent || ddOut.defaultView.MouseEvent;
+    pOut.dispatchEvent(new PEv('pointerdown', { bubbles: true, cancelable: true }));
+    await sleep(200);
+    assert(themePop.classList.contains('hidden'), '点击弹窗外正文（iframe 内）未关闭主题面板');
+
+    document.getElementById('rd-style-btn').click();
+    await sleep(250);
+    assert(!stylePop.classList.contains('hidden'), '点击 Aa 后字体排版面板未打开');
+    pOut.dispatchEvent(new PEv('pointerdown', { bubbles: true, cancelable: true }));
+    await sleep(200);
+    assert(stylePop.classList.contains('hidden'), '点击弹窗外正文未关闭字体面板');
+    await snap('16-window-controls-and-popovers');
+
+    // 5) 字体所见即所得：直接修改下拉框并触发 change，无需额外刷新即可改变 <p> 段落字体
+    document.getElementById('rd-style-btn').click();
+    await sleep(250);
+    const sel = document.getElementById('set-font-family');
+    const getPFont = () => {
+      const d = frameDoc();
+      const p = d && d.querySelector('#rb-base-flow p');
+      return p ? (d.defaultView.getComputedStyle(p).fontFamily || '') : '';
+    };
+    const pFFBefore = getPFont();
+    sel.value = 'kai';
+    sel.dispatchEvent(new Event('change', { bubbles: true }));
+    const pKai = await waitAsync(() => {
+      const ff = getPFont();
+      return ff && /kai/i.test(ff) ? ff : null;
+    }, 6000, '选择楷体后正文 <p> 自动应用楷体（无需手动刷新）');
+    assert(window.RBApp.settings.fontFamily === 'kai' && sel.value === 'kai', '楷体设置值或下拉选中值未同步');
+
+    sel.value = 'sans';
+    sel.dispatchEvent(new Event('change', { bubbles: true }));
+    const pSans = await waitAsync(() => {
+      const ff = getPFont();
+      return ff && ff !== pKai && /yahei|pingfang/i.test(ff) ? ff : null;
+    }, 6000, '再切换无衬线后正文 <p> 字体再次即时变化');
+
+    styleClose.click();
+    await sleep(150);
+    assert(stylePop.classList.contains('hidden'), '点击字体面板 × 按钮后未关闭');
+    await RBApp.updateSettings({ fontFamily: 'serif' });
+    await backLib();
+    return { windowButtonsOk: true, popoverCloseBtnOk: true, outsideIframeClickCloseOk: true, pFFBefore, pKai, pSans };
   });
 
   report.done = true;

@@ -422,3 +422,26 @@ html.platform-windows .traffic-light-spacer,
 body.platform-windows .traffic-light-spacer { width: 10px; }
 html.platform-windows body.is-fullscreen .traffic-light-spacer,
 body.platform-windows.is-fullscreen .traffic-light-spacer { width: 8px; }
+
+/* 内嵌窗口控制按钮（最小化 / 最大化-还原 / 关闭，Windows 与 macOS 共用） */
+.win-controls { display: inline-flex; align-items: center; gap: 2px; margin-left: 8px; flex-shrink: 0; }
+.win-ctrl-btn {
+  width: 30px;
+  height: 28px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: inherit;
+  opacity: .85;
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  padding: 0;
+}
+.win-ctrl-btn:hover { background: rgba(128, 122, 112, .16); opacity: 1; }
+.win-close-btn:hover { background: #d9413a !important; color: #fff !important; }
+.win-ctrl-btn .ico-restore { display: none; }
+.win-ctrl-btn.is-maximized .ico-max { display: none; }
+.win-ctrl-btn.is-maximized .ico-restore { display: block; }
+html.platform-windows .lib-titlebar, html.platform-windows .reader-topbar { user-select: none; }

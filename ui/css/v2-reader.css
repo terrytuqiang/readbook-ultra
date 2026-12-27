@@ -422,7 +422,25 @@ footer#rd-bottombar.reader-bottombar {
 }
 .theme-popover { width: 326px; }
 .goto-popover { width: 340px; top: auto; bottom: 50px; right: 140px; }
-.popover-head { display: flex; justify-content: space-between; align-items: center; padding: 13px 16px 8px; }
+.popover-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 13px 16px 8px; }
+.popover-head-text { display: flex; align-items: baseline; gap: 8px; flex: 1; min-width: 0; }
+.popover-head-text .popover-hint { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.popover-close {
+  flex-shrink: 0;
+  margin-left: auto;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--rd-muted);
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  padding: 0;
+}
+.popover-close:hover { background: rgba(128, 120, 110, .18); color: var(--rd-fg); }
 .popover-head strong { font-size: 13.5px; }
 .popover-hint { font-size: 10.5px; color: var(--rd-muted); }
 .popover-body { padding: 4px 16px 15px; }

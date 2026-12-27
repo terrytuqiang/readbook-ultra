@@ -232,6 +232,57 @@
     if (lead) lead.innerHTML = '把喜欢的书放进来。极速打开、温柔护眼、仿真翻页，<br>阅读进度和书签永远保存在你自己的电脑上。';
   }
 
+  // 窗口控制按钮（最小化 / 最大化-还原 / 关闭）：Windows 与 macOS 共用
+  RBApi.windowAction = function (action) {
+    return RBApi.invoke('window_action', { action: String(action || 'query') }).then((st) => {
+      syncWindowButtons(st);
+      return st;
+    });
+  };
+
+  function syncWindowButtons(state) {
+    if (!state || typeof document === 'undefined') return;
+    document.querySelectorAll('.win-max-btn').forEach((btn) => {
+      btn.classList.toggle('is-maximized', !!state.maximized);
+      btn.title = state.maximized ? '还原' : '最大化';
+      btn.setAttribute('aria-label', state.maximized ? '还原窗口大小' : '最大化窗口');
+    });
+  }
+  RBApi.syncWindowButtons = syncWindowButtons;
+
+  function initWindowControls() {
+    if (typeof document === 'undefined' || window.__rbWinControlsInited) return;
+    window.__rbWinControlsInited = true;
+    document.addEventListener('pointerdown', (e) => {
+      const wc = e.target && e.target.closest ? e.target.closest('.win-controls') : null;
+      if (wc) e.stopPropagation();
+    }, true);
+    document.addEventListener('click', (e) => {
+      const btn = e.target && e.target.closest ? e.target.closest('[data-win-action]') : null;
+      if (!btn) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const act = btn.getAttribute('data-win-action');
+      const cmd = act === 'minimize' ? 'minimize' : (act === 'close' ? 'close' : (act === 'query' ? 'query' : 'toggle_maximize'));
+      RBApi.windowAction(cmd).catch((err) => {
+        RBApi.log('error', 'window_action failed: ' + String((err && err.message) || err));
+      });
+    });
+    let resizeTimer = null;
+    const refreshState = () => {
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => {
+        RBApi.windowAction('query').catch(() => {});
+      }, 80);
+    };
+    window.addEventListener('resize', refreshState);
+    RBApi.listen('tauri://resize', refreshState);
+    RBApi.windowAction('query').catch(() => {});
+  }
+  RBApi.initWindowControls = initWindowControls;
+  initWindowControls();
+
   applyPlatformUi();
   window.addEventListener('DOMContentLoaded', applyPlatformUi);
+  window.addEventListener('DOMContentLoaded', initWindowControls);
 })();

@@ -1,6 +1,6 @@
 [package]
 name = "readbook-ultra"
-version = "1.0.1"
+version = "1.0.2"
 description = "ReadBook Ultra - 极速、低占用、护眼的原生电子书阅读器"
 authors = ["ReadBook Ultra"]
 license = "MIT OR Apache-2.0"

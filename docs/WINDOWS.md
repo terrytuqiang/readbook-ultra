@@ -19,7 +19,7 @@ Windows 版与 macOS 版共用同一套 Rust 核心、SQLite 数据层、书籍�
 
 | 子系统 | macOS 实现 | Windows 实现 |
 |---|---|---|
-| 窗口与 WebView | WKWebView，`titleBarStyle: Overlay` 隐藏原生标题文字，前端红绿灯留白（`.traffic-light-spacer` 默认 78px） | WebView2 Runtime，系统原生标题栏与最小化/最大化/关闭按钮（Windows 不使用 Overlay 红绿灯布局），前端留白收窄至 10px（全屏 8px） |
+| 窗口与 WebView | WKWebView，保留 `titleBarStyle: Overlay` 与原生红绿灯按钮，顶栏右侧同时提供内嵌窗口控制按钮（v1.0.2 起） | WebView2 Runtime，v1.0.2 起主窗口设为无边框（`decorations: false`）采用一体化顶栏：内嵌最小化/最大化（还原）/关闭按钮（顶栏拖拽移动、双击最大化、四边/四角拖拽缩放均已支持） |
 | 应用 UI 字体 | `-apple-system` / `SF Pro Text` / `PingFang SC` | `Segoe UI` / `Microsoft YaHei UI` / `Microsoft YaHei`（`html.platform-windows` 下覆盖 `--font-ui`） |
 | 正文排版字体 | Palatino / Songti SC / Kaiti SC / PingFang SC / Yuanti SC / Menlo | Palatino Linotype+Georgia+SimSun / SimSun / KaiTi / Microsoft YaHei / Microsoft YaHei+YouYuan / Cascadia Mono+Consolas（`ui/js/v2-pager-core.js` 仅在 Windows UA 下切换，`sys:` 系统字体回退链为 `"目标字体","Microsoft YaHei","SimSun",sans-serif`） |
 | PDF 引擎 | 系统 **PDFKit**（`pdf_engine_macos.rs`，`objc2-pdf-kit`） | **PDFium**（`pdf_engine_pdfium.rs`，`pdfium-render` 0.9.8 绑定 `pdfium.dll`），由跨平台门面 `pdf_engine.rs` 在编译期选择 |
@@ -74,6 +74,13 @@ Tauri 在 Windows 上执行 `tauri build` 时会自动把 `src-tauri/tauri.windo
 - Windows 平台初始化会同步调整界面文案与提示：右键菜单与「更多」菜单显示「在资源管理器中显示」，快捷键帮助弹窗展示 Ctrl 系列快捷键，带 `⌘` 的按钮 tooltip 改为 `Ctrl` / `Shift` / `Alt` 等价说明，字体预设下拉框标签改为「优雅衬线（中文宋体）」「宋体（SimSun）」「微软雅黑无衬线」（**option 的 `value` 完全不变**，设置文件跨平台通用）。
 - **iframe 内键盘事件**：`#rd-frame`（`srcdoc`）内部触发的键盘事件只在其自身 `Document` 中传播，不会冒泡到顶层 `window`。因此前端在每个 iframe `Document` 实例上单独绑定一次 `handleKeydown`（通过 `doc._rbKeyPagingBound` 标记防重复绑定，`srcdoc` 重载产生新 Document 后自动重新绑定），使方向键、Space、PageUp/PageDown、`Ctrl+D` 书签、`Ctrl+F` 搜索、`Alt+H` 高亮、`Ctrl+M` 切换分页/滚动等快捷键在焦点位于正文内部时同样生效，并对已处理的 Ctrl 快捷键调用 `preventDefault()` 阻止 WebView2 默认浏览器加速键。Windows 下排除了 `Ctrl+Alt`（AltGr）组合以免干扰特殊键盘布局输入。
 - `flowMode` 的规范取值为 `'page'` 与 `'scroll'`（与 `#set-flow-mode` 下拉框值、`RBApp.updateSettings` 及翻页内核一致）。
+
+### 1.6 窗口控制、弹层关闭与字体即时预览（v1.0.2，双平台共用）
+
+- **内嵌窗口控制按钮**：书库顶栏（`#lib-win-controls`）与阅读器顶栏（`#rd-win-controls`）右侧各有一组最小化、最大化/还原（图标随状态自动切换）、关闭按钮。前端 `RBApi.windowAction` 调用后端跨平台 Tauri 命令 `window_action`（`minimize` / `unminimize` / `maximize` / `unmaximize` / `toggle_maximize` / `close` / `query`），并在点击与窗口 `resize` 时同步按钮图标。按钮不带有 `data-tauri-drag-region` 属性，点击与双击不会误触发拖拽；顶栏其余拖拽区仍由 Tauri `drag.js` 处理拖动与双击最大化。
+- **Windows 无边框窗口**：`tauri.windows.conf.json` 在 `app.windows` 中设置 `decorations` 为 `false`（数组整体替换，因此保留完整尺寸/最小尺寸等字段）。无边框窗口由 tao 的 `WM_NCHITTEST` 处理四边与四角缩放，实测左边缘返回 `HTLEFT`、左上角返回 `HTTOPLEFT`。macOS 不设置无边框，保留原生红绿灯。
+- **弹层关闭（排版/字体、主题、跳转）**：头部均带可见 × 按钮（`[data-popover-close]`）。外部点击关闭函数 `bindOutsideDoc(doc)` 同时绑定在顶层 `document` 与阅读器 iframe `contentDocument` 上（`_rbPopoverOutsideBound` 去重，`RBReaderControls.bindDoc` 接入 `v2-reader.js` 的 `bindIframeKeyboardDoc` 保证 `srcdoc` 重载后自动重绑）——原因是 iframe 内点击事件不会冒泡到父文档，旧代码只监听顶层 `document` 导致点正文无法关闭弹层。点 × 或点外部都会走 `closePopovers()` 同步清除触发按钮高亮；`Esc` 关闭逻辑继续有效。
+- **字体所见即所得**：旧版 `applySettings` 只给外层容器 `.rb-flow` 更新字体，没覆盖初次挂载时 `buildReaderCss` 写进 `#rb-reader-style` 的 `.rb-flow p/div/span...` 硬编码字体规则，导致正文 `<p>` 实际字形没变。v1.0.2 在 `#rb-live-type` 末尾统一追加覆盖 `.rb-flow` 与 `.rb-scroll-inner` 及其全部文本子元素的 `font-family !important` 规则（覆盖预设、`sys:` 系统字体与 `book` 全部模式）。由于 `makeSig` 含 `fontFamily`，`onSettingsChanged` 会自动调用 `relayoutPage` 用新字体重量页数并按字符偏移锚定位置，无需刷新按钮。下拉框每个 `<option>` 也设置自身字体用于列表内预览。
 
 ---
 
@@ -263,7 +270,7 @@ ReadBook Ultra 在 Windows 与 macOS 上执行**完全一致的版权保护边�
 ### 6.2 自动化测试结果
 
 - **Rust 单元与集成测试（`cargo test --release`）**：**15 / 15 通过（5 单元 + 10 集成，0 失败，0 编译警告）**。新增跨平台测试覆盖：PDFium 原版面渲染（PNG/BMP 解码与四角颜色方向校验）、90° 旋转页尺寸与缩放比例、多级书签大纲、页标签与 `page_info`、多行搜索命中矩形分组与归一化坐标、邻页预取与 LRU 缓存命中、RC4 密码 PDF 无密码/错密码返回 `[LOCKED]` 且正确密码可解锁渲染和检索；真实 Microsoft Word COM `.doc` 转 RTF 再经 `fumi_office` 转 EPUB（中文正文完整、无 U+FFFD）；合成非 DRM MOBI6 转 EPUB、`OpenBook` 打开读取中文正文并搜索命中；GBK TXT、EPUB/MOBI/KFX DRM 拦截、SQLite 进度跨重启持久化等。外部私有样本缺失时按 README 契约自动 SKIP。
-- **真实 WebView2 E2E（`scripts/run_e2e.ps1`）**：**15 / 15 场景 PASS（`failed = 0`，退出码 0）**，19 张 `CapturePreview` 离屏截图全部成功（0 截图失败）。其中第 10 项「Kindle AZW3 与 MOBI 真解析」因本机无外部 `.azw3`/`.mobi` 私有书样本，按套件原有设计返回 skipped 并记为通过；MOBI 转换链路已由上述合成 MOBI6 集成测试覆盖，`fumi-mobi` 解析库本身为跨平台纯 Rust 未作改动。
+- **真实 WebView2 E2E（`scripts/run_e2e.ps1`）**：v1.0.2 已扩充至 **16 个场景**，本机实测 **16 / 16 PASS（`failed = 0`，退出码 0）**（v1.0.1 移植初版为 15/15；v1.0.2 强化第 14 项新增正文 `<p>` 段落字体断言，新增第 16 项验证内嵌最小化/最大化/关闭按钮、弹层 × 按钮与 iframe 内外部点击关闭、切换楷体与无衬线后正文 `<p>` 即时改变；内嵌关闭按钮另有独立点击后进程自行以退出码 0 退出的测试验证），全部自动截图成功。其中 Kindle 第 10 项因本机无外部 `.azw3`/`.mobi` 私有样本按套件原设计返回 skipped 并记为通过。
 
 ### 6.3 GPU 加速与性能实测数据
 
