@@ -3,6 +3,8 @@
   const $ = (id) => document.getElementById(id);
   const api = (cmd, args) => window.RBApi.invoke(cmd, args || {});
   const listen = (ev, cb) => { try { return window.RBApi.listen(ev, cb); } catch (_) { return function () {}; } };
+  const isWin = () => !!(window.RBApi && window.RBApi.isWindows);
+  const fixUrl = (u) => (window.RBApi && window.RBApi.fixProtocolUrl) ? window.RBApi.fixProtocolUrl(u) : u;
   const DEFAULTS = {
     uiTheme: 'auto', librarySort: 'recent', animStyle: 'curl', fontSize: 19,
     theme: 'paper', eyeRestMinutes: 20, autoHideToolbar: true,
@@ -280,7 +282,7 @@
     const pct = Math.min(100, Math.max(0, Math.round((Number(b.progress) || 0) * 100)));
     const fmt = esc(String(b.format || '').toUpperCase());
     return '<article class="book-card' + (b.id === state.selectedId ? ' selected' : '') + '" data-id="' + b.id + '" tabindex="0">' +
-      '<div class="bc-cover-wrap"><img class="bc-cover" loading="eager" decoding="async" src="' + esc(b.coverUrl || '') + '" alt="' + esc(b.title) + '">' +
+      '<div class="bc-cover-wrap"><img class="bc-cover" loading="eager" decoding="async" src="' + esc(fixUrl(b.coverUrl) || '') + '" alt="' + esc(b.title) + '">' +
       '<span class="bc-format fmt-' + esc(String(b.format || '').toLowerCase()) + '">' + fmt + '</span>' +
       '<button class="bc-fav' + (b.favorite ? ' active' : '') + '" title="' + (b.favorite ? '取消收藏' : '收藏') + '">★</button>' +
       (b.bookmarkCount ? '<span class="bc-bm" title="书签数">' + b.bookmarkCount + '</span>' : '') +
@@ -299,7 +301,7 @@
     row.innerHTML = list.map((b) => {
       const pct = Math.min(100, Math.max(0, Math.round((b.progress || 0) * 100)));
       return '<div class="continue-card" data-id="' + b.id + '">' +
-        '<img class="cc-cover" loading="eager" decoding="async" src="' + esc(b.coverUrl || '') + '" alt="">' +
+        '<img class="cc-cover" loading="eager" decoding="async" src="' + esc(fixUrl(b.coverUrl) || '') + '" alt="">' +
         '<div class="cc-info"><div class="cc-title">' + esc(b.title) + '</div>' +
         '<div class="cc-author">' + esc(b.author || '未知作者') + '</div>' +
         '<div class="cc-bar"><div class="cc-bar-fill" style="width:' + pct + '%"></div></div>' +
@@ -339,7 +341,7 @@
       if (lead) lead.textContent = '试试清空搜索词、切换左侧视图或清除格式/标签筛选。';
     } else {
       if (h) h.textContent = '你的私人书架，轻装上阵';
-      if (lead) lead.innerHTML = '把喜欢的书放进来。极速打开、温柔护眼、仿真翻页，<br>阅读进度和书签永远保存在你自己的 Mac 上。';
+      if (lead) lead.innerHTML = '把喜欢的书放进来。极速打开、温柔护眼、仿真翻页，<br>' + (isWin() ? '阅读进度和书签永远保存在你自己的电脑上。' : '阅读进度和书签永远保存在你自己的 Mac 上。');
     }
     $('lib-status-text').textContent = '共 ' + app.books.length + ' 本书 · 当前显示 ' + list.length + ' 本 · 本地模式，引用原文件';
     box.querySelectorAll('.book-card').forEach((el) => {
@@ -376,7 +378,7 @@
     const q = (state.bmQuery || '').trim().toLowerCase();
     $('lib-status-text').textContent = '全部书签 · ' + state.bookmarks.length + ' 条';
     if (!state.bookmarks.length) {
-      box.innerHTML = '<div class="panel-empty" style="padding:48px;text-align:center;color:#8A8178">还没有书签。阅读时点顶部书签按钮或按 ⌘D 即可添加。</div>';
+      box.innerHTML = '<div class="panel-empty" style="padding:48px;text-align:center;color:#8A8178">还没有书签。阅读时点顶部书签按钮或' + (isWin() ? '按 Ctrl+D 即可添加。' : '按 ⌘D 即可添加。') + '</div>';
       return;
     }
     const items = state.bookmarks.filter((a) => !q || ((a.label || '') + ' ' + (a.quote || '') + ' ' + (a.bookTitle || '')).toLowerCase().includes(q));
@@ -431,7 +433,7 @@
     add(b.favorite ? '取消收藏' : '加入收藏', () => toggleFavorite(id));
     add('编辑书籍信息…', () => openMetadata(b));
     sep();
-    add('在 Finder 中显示', () => runCmd('reveal_in_finder', { path: b.path }, '已请求 Finder 显示'));
+    add(isWin() ? '在资源管理器中显示' : '在 Finder 中显示', () => runCmd('reveal_in_finder', { path: b.path }, isWin() ? '已请求在资源管理器中显示' : '已请求 Finder 显示'));
     add('用系统默认应用打开', () => runCmd('open_with_external', { path: b.path }));
     sep();
     add('从书库移除…', async () => {
@@ -451,7 +453,7 @@
   }
   function openMetadata(b) {
     state.metaId = b.id;
-    $('meta-cover-img').src = b.coverUrl || '';
+    $('meta-cover-img').src = fixUrl(b.coverUrl) || '';
     $('meta-title-input').value = b.title || '';
     $('meta-author-input').value = b.author || '';
     $('meta-tag-input').value = b.tag || '';
@@ -564,7 +566,7 @@
             const isKindle = book && /\.(mobi|prc|azw3?|kfx)$/i.test(book.path || '');
             const acts = [];
             if (book && book.path) {
-              acts.push({ label: '在 Finder 中显示', onClick: () => { closeModal('info-modal'); runCmd('reveal_in_finder', { path: book.path }); } });
+              acts.push({ label: isWin() ? '在资源管理器中显示' : '在 Finder 中显示', onClick: () => { closeModal('info-modal'); runCmd('reveal_in_finder', { path: book.path }); } });
               acts.push({ label: '用系统默认应用打开', primary: true, onClick: () => { closeModal('info-modal'); runCmd('open_with_external', { path: book.path }); } });
             }
             app.showInfo('此书受 DRM 版权保护，无法直接打开',
@@ -572,7 +574,9 @@
               '<p><strong>为什么不能直接阅读？</strong></p>' +
               '<p>该文件带有 DRM（数字版权管理）加密保护。为保护内容创作者版权并遵守法律法规，ReadBook Ultra 不破解、不绕过任何 DRM 机制。</p>' +
               '<p><strong>合法阅读建议：</strong></p><ul style="padding-left:20px">' +
-              (isKindle ? '<li>若这是您从 Amazon 购买的书籍，建议直接使用本机 <strong>Kindle 应用</strong>或 Kindle 设备阅读（可在 Finder 中找到后用 Kindle 打开）。</li>' : '<li>请在购买平台对应的官方阅读器（如 Apple Books、Kindle 应用等）中打开阅读。</li>') +
+              (isKindle
+                ? '<li>若这是您从 Amazon 购买的书籍，建议直接使用本机 <strong>Kindle 应用</strong>或 Kindle 设备阅读（' + (isWin() ? '可在资源管理器中找到后用 Kindle 打开' : '可在 Finder 中找到后用 Kindle 打开') + '）。</li>'
+                : (isWin() ? '<li>请在系统默认阅读器（如 Kindle 应用）等官方客户端中打开阅读。</li>' : '<li>请在购买平台对应的官方阅读器（如 Apple Books、Kindle 应用等）中打开阅读。</li>')) +
               '<li>使用您自己拥有合法权利、且未加 DRM 保护的 EPUB / MOBI / AZW3 / PDF 版本导入书库。</li></ul>' +
               '<p class="muted-small" style="color:#8A8178;font-size:12px">技术详情：' + esc(clean) + '</p></div>', acts);
             return null;
@@ -673,7 +677,12 @@
   };
 
   app.showShortcuts = function () {
-    const groups = [
+    const groups = isWin() ? [
+      ['书库通用', [['Ctrl+O', '打开文件直接阅读'], ['Ctrl+Shift+O', '导入书籍到书库'], ['Ctrl+,', '偏好设置'], ['双击 / Enter', '打开选中书籍'], ['右键', '书籍更多操作'], ['Esc', '关闭弹窗 / 菜单']]],
+      ['阅读翻页', [['← / →', '上一页 / 下一页'], ['Space / Shift+Space', '下一页 / 上一页'], ['PageUp / PageDown', '上一页 / 下一页'], ['Ctrl+M', '分页 / 连续滚动'], ['Ctrl+Enter / F11', '全屏切换']]],
+      ['书签与批注', [['Ctrl+D', '添加 / 移除本页书签'], ['Alt+H', '用上次颜色高亮选区'], ['Ctrl+Shift+B', '书签列表'], ['Ctrl+Shift+N', '批注侧栏']]],
+      ['导航与检索', [['Ctrl+F', '书内搜索'], ['Ctrl+G / Ctrl+Shift+G', '下一处 / 上一处'], ['Ctrl+T', '目录抽屉'], ['Ctrl+[ / Ctrl+]', '跳转后退 / 前进'], ['Esc', '关闭阅读弹层 / 返回书库']]]
+    ] : [
       ['书库通用', [['⌘ O', '打开文件直接阅读'], ['⌘ ⇧ O', '导入书籍到书库'], ['⌘ ,', '偏好设置'], ['双击 / Enter', '打开选中书籍'], ['右键', '书籍更多操作'], ['Esc', '关闭弹窗 / 菜单']]],
       ['阅读翻页', [['← / →', '上一页 / 下一页'], ['Space / Shift+Space', '下一页 / 上一页'], ['PageUp / PageDown', '上一页 / 下一页'], ['⌃ ⌘ M', '分页 / 连续滚动'], ['⌘ ⏎ / ⌃ ⌘ F', '原生全屏']]],
       ['书签与批注', [['⌘ D', '添加 / 移除本页书签'], ['⌥ H', '用上次颜色高亮选区'], ['⇧ ⌘ B', '书签列表'], ['⇧ ⌘ N', '批注侧栏']]],
@@ -778,6 +787,12 @@
       if (!e.target.closest('.book-card') && !e.target.closest('#context-menu')) hideContextMenu();
     });
     document.addEventListener('keydown', (e) => {
+      const w = isWin();
+      if (w && (e.key === 'F11' || e.code === 'F11') && $('reader-view') && $('reader-view').classList.contains('hidden')) {
+        e.preventDefault();
+        if (window.RBReader && window.RBReader.toggleFullscreen) window.RBReader.toggleFullscreen();
+        return;
+      }
       if (e.key === 'Escape') {
         const cm = $('context-menu');
         if (cm && !cm.classList.contains('hidden')) { hideContextMenu(); e.preventDefault(); return; }
@@ -787,13 +802,20 @@
       }
       const libVisible = !$('library-view').classList.contains('hidden') && ($('reader-view').classList.contains('hidden') || state.inReader === false);
       if (!libVisible || isModalOpen()) return;
-      const tag = (e.target && e.target.tagName || '').toLowerCase();
-      if (tag === 'input' || tag === 'textarea' || tag === 'select' || (e.target && e.target.isContentEditable)) return;
       const k = (e.key || '').toLowerCase();
-      if (e.metaKey && k === 'o' && !e.shiftKey) { e.preventDefault(); openDirectFiles(); }
-      else if (e.metaKey && k === 'o' && e.shiftKey) { e.preventDefault(); pickImportFiles(); }
-      else if (e.metaKey && (e.key === ',' || k === '，')) { e.preventDefault(); app.openSettingsModal(); }
-      else if (e.key === 'Enter' && state.selectedId != null) { e.preventDefault(); app.openBookById(state.selectedId); }
+      const mod = e.metaKey || (w && e.ctrlKey && !e.altKey);
+      const tag = (e.target && e.target.tagName || '').toLowerCase();
+      const inField = tag === 'input' || tag === 'textarea' || tag === 'select' || (e.target && e.target.isContentEditable);
+      if (inField && !w) return;
+      if (mod && (k === 'o' || e.key === ',' || k === '，')) {
+        e.preventDefault();
+        if (k === 'o' && !e.shiftKey) openDirectFiles();
+        else if (k === 'o' && e.shiftKey) pickImportFiles();
+        else app.openSettingsModal();
+        return;
+      }
+      if (inField) return;
+      if (e.key === 'Enter' && state.selectedId != null) { e.preventDefault(); app.openBookById(state.selectedId); }
     });
   }
   function bindDragDrop() {
@@ -867,6 +889,7 @@
     readyResolve(app);
     try {
       const start = await api('app_start_info', {});
+      if (window.RBApi && window.RBApi.confirmPlatform) { try { window.RBApi.confirmPlatform(start); } catch (_) {} }
       if (start && Array.isArray(start.openPaths) && start.openPaths.length) {
         setTimeout(() => handleExternalPaths(start.openPaths), 80);
       }

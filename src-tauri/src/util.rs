@@ -111,22 +111,46 @@ pub fn resolve_href(base_file: &str, href: &str) -> (String, String) {
     (parts.join("/"), fragment)
 }
 
+/// Tauri v2 custom protocol origin prefix (Windows uses http://<scheme>.localhost).
+pub fn protocol_base(scheme: &str) -> String {
+    #[cfg(windows)]
+    {
+        format!("http://{}.localhost", scheme)
+    }
+    #[cfg(not(windows))]
+    {
+        format!("{}://localhost", scheme)
+    }
+}
+
+/// Whether a URL points to our local rbres resource protocol (either scheme:// or Windows http(s)://rbres.localhost).
+pub fn is_local_res_url(s: &str) -> bool {
+    let t = s.trim_start().to_ascii_lowercase();
+    t.starts_with("rbres://")
+        || t.starts_with("http://rbres.localhost")
+        || t.starts_with("https://rbres.localhost")
+}
+
 pub fn asset_url(session_id: &str, archive_path: &str) -> String {
     format!(
-        "rbres://localhost/res/{}/{}",
+        "{}/res/{}/{}",
+        protocol_base("rbres"),
         encode_url_path(session_id),
         encode_url_path(archive_path)
     )
 }
 
 pub fn is_external_url(s: &str) -> bool {
+    if is_local_res_url(s) {
+        return false;
+    }
     let t = s.trim_start();
     t.starts_with("http://") || t.starts_with("https://") || t.starts_with("//")
 }
 
 pub fn is_safe_inline_url(s: &str) -> bool {
     let t = s.trim_start().to_ascii_lowercase();
-    t.starts_with("data:image/") || t.starts_with("rbres://")
+    t.starts_with("data:image/") || is_local_res_url(&t)
 }
 
 /// Rewrite CSS url(...) to rbres URLs; drop remote @import and remote url() trackers.
@@ -171,7 +195,7 @@ pub fn rewrite_css(css: &str, css_base_file: &str, session_id: &str) -> String {
                 .trim();
             let low = raw.to_ascii_lowercase();
             if low.starts_with("data:image/")
-                || low.starts_with("rbres://")
+                || is_local_res_url(&low)
                 || low.starts_with("data:font/")
                 || low.starts_with("data:application/font")
             {
@@ -879,11 +903,18 @@ pub fn run_command_timeout(
     use std::io::Read;
     use std::process::{Command, Stdio};
     use std::time::{Duration, Instant};
-    let mut child = Command::new(program)
-        .args(args)
+    let mut cmd = Command::new(program);
+    cmd.args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
+        .stderr(Stdio::piped());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // CREATE_NO_WINDOW: never flash a black console window for powershell/soffice/ebook-convert.
+        cmd.creation_flags(0x0800_0000);
+    }
+    let mut child = cmd
         .spawn()
         .map_err(|e| format!("无法启动外部工具 {}：{}", program, e))?;
     let start = Instant::now();

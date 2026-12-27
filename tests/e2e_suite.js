@@ -107,6 +107,24 @@
     return;
   }
 
+  try {
+    const c = document.createElement('canvas');
+    const gl = c.getContext('webgl2') || c.getContext('webgl');
+    let renderer = 'unavailable';
+    if (gl) {
+      const ext = gl.getExtension('WEBGL_debug_renderer_info');
+      renderer = ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) : String(gl.getParameter(gl.RENDERER));
+    }
+    report.metrics.gpu = {
+      webglRenderer: renderer,
+      hardwareAccelerated: !!(renderer && !/swiftshader|software|llvmpipe/i.test(renderer)),
+      preserve3dSupported: 'transformStyle' in document.documentElement.style || 'webkitTransformStyle' in document.documentElement.style,
+      ua: navigator.userAgent
+    };
+  } catch (e) {
+    report.metrics.gpu = { error: String(e) };
+  }
+
   await runCase('01-书库启动与初始渲染', async () => {
     await RBApp.updateSettings({ autoHideToolbar: false });
     assert(window.RBApi && window.RBTheme && window.RBStage, '全局模块未就绪');
@@ -119,7 +137,8 @@
   let sampleBooks = {};
   await runCase('02-导入EPUB/DOCX/GBK-TXT/PDF/AZW3/MOBI真实与样例书籍', async () => {
     const extraPaths = Array.isArray(window.__RB_E2E_EXTRA_PATHS) ? window.__RB_E2E_EXTRA_PATHS : [];
-    const paths = ['/tmp/rb-ultra-samples'].concat(extraPaths.filter((p) => typeof p === 'string' && p.length > 0));
+    const samplesDir = window.__RB_E2E_SAMPLES_DIR || '/tmp/rb-ultra-samples';
+    const paths = [samplesDir].concat(extraPaths.filter((p) => typeof p === 'string' && p.length > 0));
     const rep = await RBApp.importPaths(paths);
     assert(rep, 'importPaths 返回空');
     report.metrics.importReport = { imported: rep.imported, skipped: rep.skipped, failed: rep.failed, totalBooks: RBApp.books.length };
@@ -132,7 +151,7 @@
       if (b.format === 'pdf' && b.path.indexOf('5pages.pdf') >= 0) sampleBooks.pdf5 = b;
       if (b.format === 'pdf' && b.path.indexOf('历史朝代') >= 0) sampleBooks.pdfMap = b;
       if (b.format === 'azw3') sampleBooks.azw3 = b;
-      if (!sampleBooks.mobi && b.format === 'mobi' && b.path.indexOf('/tmp/rb-ultra-samples') !== 0) sampleBooks.mobi = b;
+      if (!sampleBooks.mobi && b.format === 'mobi') sampleBooks.mobi = b;
     }
     assert(sampleBooks.epub && sampleBooks.docx && sampleBooks.gbk && sampleBooks.pdf5, '样例书键缺失: ' + JSON.stringify(Object.keys(sampleBooks)));
     await sleep(600);
@@ -348,7 +367,7 @@
       const imgs = Array.from(dd.querySelectorAll('img'));
       return imgs.find((i) => i.complete && i.naturalWidth > 50) || null;
     }, 15000, 'PDF 页面 img 加载');
-    assert(img.src.indexOf('rbpdf://') === 0, 'PDF 图片 URL 非 rbpdf 协议: ' + img.src.slice(0, 60));
+    assert(img.src.indexOf('rbpdf://') === 0 || img.src.indexOf('http://rbpdf.localhost/') === 0 || img.src.indexOf('https://rbpdf.localhost/') === 0, 'PDF 图片 URL 非 rbpdf 协议: ' + img.src.slice(0, 60));
     const w1 = img.getBoundingClientRect().width;
     await snap('13-pdf-page1');
 

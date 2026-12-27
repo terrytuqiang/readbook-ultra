@@ -47,7 +47,6 @@ pub struct Timings {
     pub from_cache: bool,
 }
 
-#[cfg(target_os = "macos")]
 use crate::pdf_engine::{PdfManager, PdfMeta};
 
 #[derive(Debug, Clone, Serialize)]
@@ -68,7 +67,6 @@ pub struct OpenBookInfo {
     pub rtl: bool,
     pub writing_mode_vertical: bool,
     pub progress: ProgressInfo,
-    #[cfg(target_os = "macos")]
     pub pdf: Option<PdfMeta>,
     pub timings: Timings,
 }
@@ -186,7 +184,6 @@ pub enum OpenBookInner {
         cache: Mutex<SectionCache>,
         source_bodies: Mutex<SourceBodyCache>,
     },
-    #[cfg(target_os = "macos")]
     Pdf { meta: PdfMeta },
 }
 
@@ -510,7 +507,6 @@ impl OpenBook {
         Ok((book, progress))
     }
 
-    #[cfg(target_os = "macos")]
     pub fn open_pdf(
         session_id: String,
         book_id: i64,
@@ -588,14 +584,12 @@ impl OpenBook {
                 rtl: self.rtl,
                 writing_mode_vertical: self.writing_mode_vertical,
                 progress,
-                #[cfg(target_os = "macos")]
                 pdf: None,
                 timings: Timings {
                     open_ms: self.open_ms,
                     from_cache: self.from_cache,
                 },
             },
-            #[cfg(target_os = "macos")]
             OpenBookInner::Pdf { meta } => OpenBookInfo {
                 session_id: self.session_id.clone(),
                 book_id: self.book_id,
@@ -624,7 +618,6 @@ impl OpenBook {
     pub fn section_count(&self) -> usize {
         match &self.inner {
             OpenBookInner::Reflow { sections, .. } => sections.len(),
-            #[cfg(target_os = "macos")]
             OpenBookInner::Pdf { meta } => meta.page_count,
         }
     }
@@ -636,7 +629,6 @@ impl OpenBook {
                 source_bodies,
                 ..
             } => (epub, source_bodies),
-            #[cfg(target_os = "macos")]
             OpenBookInner::Pdf { .. } => return Err("PDF 无文本章节".into()),
         };
         let is_slice = vs.end_byte != usize::MAX;
@@ -723,7 +715,6 @@ impl OpenBook {
                 cache.lock().put(section_index, payload.clone());
                 Ok(payload)
             }
-            #[cfg(target_os = "macos")]
             OpenBookInner::Pdf { .. } => {
                 Err("[UNSUPPORTED]PDF 请通过 rbpdf:// 页面图像协议读取".into())
             }
@@ -760,12 +751,10 @@ impl OpenBook {
                     }
                 }
             }
-            #[cfg(target_os = "macos")]
             OpenBookInner::Pdf { .. } => Err("no archive assets".into()),
         }
     }
 
-    #[cfg(target_os = "macos")]
     pub fn search(
         &self,
         query: &str,
@@ -899,16 +888,6 @@ impl OpenBook {
         }
     }
 
-    #[cfg(not(target_os = "macos"))]
-    pub fn search(
-        &self,
-        query: &str,
-        max_results: usize,
-        case_sensitive: bool,
-    ) -> Result<Vec<SearchHit>, String> {
-        let _ = (query, max_results, case_sensitive);
-        Err("non-macos stub".into())
-    }
 }
 
 fn make_snippet(text: &str, char_off: usize, q_chars: usize) -> String {

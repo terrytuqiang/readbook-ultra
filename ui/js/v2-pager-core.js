@@ -1,7 +1,16 @@
 (function () {
   'use strict';
 
-  const FONT_STACKS = {
+  const IS_WIN_UA = (typeof navigator !== 'undefined' && (navigator.userAgent || '').indexOf('Windows') !== -1);
+  const FONT_STACKS = IS_WIN_UA ? {
+    serif: "'Palatino Linotype','Georgia','SimSun','宋体',serif",
+    song: "'SimSun','宋体','NSimSun',serif",
+    kai: "'KaiTi','楷体',serif",
+    sans: "'Microsoft YaHei UI','Microsoft YaHei','微软雅黑',sans-serif",
+    rounded: "'Microsoft YaHei UI','YouYuan','微软雅黑',sans-serif",
+    mono: "'Cascadia Mono','Consolas','Menlo',monospace",
+    book: ''
+  } : {
     serif: "'Palatino','Palatino Linotype','Songti SC','STSong',Georgia,serif",
     song: "'Songti SC','STSong',serif",
     kai: "'Kaiti SC','STKaiti','KaiTi',serif",
@@ -36,7 +45,7 @@
     if (!s) return '';
     if (s.fontFamily && s.fontFamily.indexOf('sys:') === 0) {
       const fam = s.fontFamily.slice(4).replace(/["'\\;{}]/g, '').trim().slice(0, 80);
-      return fam ? ('"' + fam + '","PingFang SC","Songti SC",sans-serif') : '';
+      return fam ? (IS_WIN_UA ? ('"' + fam + '","Microsoft YaHei","SimSun",sans-serif') : ('"' + fam + '","PingFang SC","Songti SC",sans-serif')) : '';
     }
     if (s.customFontFamily && String(s.customFontFamily).trim()) return String(s.customFontFamily).trim();
     if (s.fontFamily === 'book') return '';

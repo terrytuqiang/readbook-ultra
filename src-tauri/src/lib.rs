@@ -7,6 +7,9 @@ pub mod session;
 pub mod util;
 
 #[cfg(target_os = "macos")]
+pub mod pdf_engine_macos;
+#[cfg(not(target_os = "macos"))]
+pub mod pdf_engine_pdfium;
 pub mod pdf_engine;
 
 use db::Db;
@@ -18,7 +21,6 @@ use tauri::{Emitter, Manager};
 
 pub struct AppState {
     pub db: Db,
-    #[cfg(target_os = "macos")]
     pub pdf: pdf_engine::PdfManager,
     pub sessions: SessionStore,
     pub data_dir: PathBuf,
@@ -28,14 +30,12 @@ pub struct AppState {
 }
 
 impl AppState {
-    #[cfg(target_os = "macos")]
     pub fn pdf_for_probe(&self) -> &pdf_engine::PdfManager {
         &self.pdf
     }
 }
 
 fn app_dirs() -> (PathBuf, PathBuf, PathBuf) {
-    let home = std::env::var("HOME").unwrap_or_else(|_| ".".to_string());
     if let Ok(custom) = std::env::var("RB_DATA_DIR") {
         if !custom.trim().is_empty() {
             let base = PathBuf::from(custom);
@@ -47,13 +47,42 @@ fn app_dirs() -> (PathBuf, PathBuf, PathBuf) {
             return (data_dir, cache_dir, covers_dir);
         }
     }
-    let data_dir = PathBuf::from(&home).join("Library/Application Support/com.readbookultra.reader");
-    let cache_dir = PathBuf::from(&home).join("Library/Caches/com.readbookultra.reader");
-    let covers_dir = cache_dir.join("covers");
-    let _ = std::fs::create_dir_all(&data_dir);
-    let _ = std::fs::create_dir_all(&cache_dir);
-    let _ = std::fs::create_dir_all(&covers_dir);
-    (data_dir, cache_dir, covers_dir)
+    #[cfg(target_os = "windows")]
+    {
+        let roaming = std::env::var("APPDATA")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| {
+                let home = std::env::var("USERPROFILE").or_else(|_| std::env::var("HOME")).unwrap_or_else(|_| ".".to_string());
+                PathBuf::from(home).join("AppData/Roaming")
+            });
+        let local = std::env::var("LOCALAPPDATA")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| {
+                let home = std::env::var("USERPROFILE").or_else(|_| std::env::var("HOME")).unwrap_or_else(|_| ".".to_string());
+                PathBuf::from(home).join("AppData/Local")
+            });
+        let data_dir = roaming.join("com.readbookultra.reader");
+        let cache_dir = local.join("com.readbookultra.reader/Cache");
+        let covers_dir = cache_dir.join("covers");
+        let _ = std::fs::create_dir_all(&data_dir);
+        let _ = std::fs::create_dir_all(&covers_dir);
+        return (data_dir, cache_dir, covers_dir);
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let home = std::env::var("HOME").unwrap_or_else(|_| ".".to_string());
+        let data_dir = PathBuf::from(&home).join("Library/Application Support/com.readbookultra.reader");
+        let cache_dir = PathBuf::from(&home).join("Library/Caches/com.readbookultra.reader");
+        let covers_dir = cache_dir.join("covers");
+        let _ = std::fs::create_dir_all(&data_dir);
+        let _ = std::fs::create_dir_all(&cache_dir);
+        let _ = std::fs::create_dir_all(&covers_dir);
+        (data_dir, cache_dir, covers_dir)
+    }
 }
 
 fn is_cli_book_path(s: &str) -> bool {
@@ -75,7 +104,6 @@ pub fn run() {
     let db_path = data_dir.join("readbook-ultra.db");
     let db = Db::open(&db_path).expect("无法初始化 ReadBook Ultra 数据库");
 
-    #[cfg(target_os = "macos")]
     let pdf = pdf_engine::PdfManager::new();
 
     let cli_paths: Vec<String> = std::env::args()
@@ -85,7 +113,6 @@ pub fn run() {
 
     let app_state = AppState {
         db,
-        #[cfg(target_os = "macos")]
         pdf,
         sessions: SessionStore::new(5),
         data_dir,
@@ -94,8 +121,34 @@ pub fn run() {
         pending_open_paths: Mutex::new(cli_paths),
     };
 
-    let builder = tauri::Builder::default()
-        .plugin(tauri_plugin_dialog::init())
+    #[allow(unused_mut)]
+    let mut builder = tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init());
+    #[cfg(windows)]
+    {
+        // On Windows, double-clicking associated files launches a process per invocation.
+        // Single-instance forwards subsequent file-open CLI args to the running window,
+        // matching macOS RunEvent::Opened behavior.
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            let paths: Vec<String> = args
+                .into_iter()
+                .skip(1)
+                .filter(|a| is_cli_book_path(a))
+                .collect();
+            if let Some(win) = app.get_webview_window("main") {
+                let _ = win.unminimize();
+                let _ = win.set_focus();
+            }
+            if !paths.is_empty() {
+                if let Some(st) = app.try_state::<Arc<AppState>>() {
+                    let mut pending = st.pending_open_paths.lock();
+                    pending.extend(paths.clone());
+                }
+                let _ = app.emit("open-paths", serde_json::json!({ "paths": paths }));
+            }
+        }));
+    }
+    let builder = builder
         .manage(Arc::new(app_state))
         .register_uri_scheme_protocol("rbres", protocol::handle_rbres)
         .register_uri_scheme_protocol("rbpdf", protocol::handle_rbpdf)
@@ -134,6 +187,7 @@ pub fn run() {
             commands::list_system_fonts
         ])
         .setup(|app| {
+            let _ = app;
             #[cfg(target_os = "macos")]
             {
                 // Ensure window title is clean with Overlay style
@@ -161,11 +215,14 @@ pub fn run() {
             if js.is_empty() {
                 return;
             }
-            let dir_js = serde_json::to_string(&std::env::var("RB_E2E_DIR").unwrap_or_else(|_| "/tmp/rb-ultra-e2e".to_string())).unwrap_or_else(|_| "\"/tmp/rb-ultra-e2e\"".to_string());
+            let default_e2e_dir = std::env::temp_dir().join("rb-ultra-e2e").to_string_lossy().into_owned();
+            let default_samples_dir = std::env::temp_dir().join("rb-ultra-samples").to_string_lossy().into_owned();
+            let dir_js = serde_json::to_string(&std::env::var("RB_E2E_DIR").unwrap_or(default_e2e_dir)).unwrap_or_else(|_| "\"\"".to_string());
+            let samples_js = serde_json::to_string(&std::env::var("RB_E2E_SAMPLES_DIR").unwrap_or(default_samples_dir)).unwrap_or_else(|_| "\"\"".to_string());
             let extra_raw = std::env::var("RB_E2E_EXTRA_PATHS").unwrap_or_else(|_| "[]".to_string());
             let extra_trim = extra_raw.trim();
             let extra_js = if extra_trim.starts_with('[') && extra_trim.ends_with(']') { extra_trim } else { "[]" };
-            let js = format!("window.__RB_E2E_DIR = {}; window.__RB_E2E_EXTRA_PATHS = {};\n{}", dir_js, extra_js, js);
+            let js = format!("window.__RB_E2E_DIR = {}; window.__RB_E2E_SAMPLES_DIR = {}; window.__RB_E2E_EXTRA_PATHS = {};\n{}", dir_js, samples_js, extra_js, js);
             let h_main = handle.clone();
             let _ = handle.run_on_main_thread(move || {
                 if let Some(w) = h_main.get_webview_window("main") {
@@ -176,6 +233,7 @@ pub fn run() {
     }
 
     app.run(|app_handle, event| {
+        #[cfg(target_os = "macos")]
         if let tauri::RunEvent::Opened { urls } = event {
             let paths: Vec<String> = urls
                 .into_iter()
@@ -192,5 +250,7 @@ pub fn run() {
                 let _ = app_handle.emit("open-paths", serde_json::json!({ "paths": paths }));
             }
         }
+        #[cfg(not(target_os = "macos"))]
+        let _ = (app_handle, event);
     });
 }

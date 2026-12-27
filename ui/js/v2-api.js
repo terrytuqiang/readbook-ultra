@@ -4,6 +4,28 @@
   const coreInvoke = (T.core && T.core.invoke) ? T.core.invoke.bind(T.core) : null;
   const tListen = (T.event && T.event.listen) ? T.event.listen.bind(T.event) : null;
 
+  // 同步 UA 检测：确保首帧渲染前就给 html/body 打好平台标记，避免 macOS 布局闪现
+  const IS_WIN_UA = (typeof navigator !== 'undefined' && (navigator.userAgent || '').indexOf('Windows') !== -1);
+
+  function applyPlatformClasses(isWin) {
+    const plat = isWin ? 'windows' : 'macos';
+    const addCls = isWin ? 'platform-windows' : 'platform-macos';
+    const delCls = isWin ? 'platform-macos' : 'platform-windows';
+    const root = document.documentElement;
+    if (root) {
+      root.classList.add(addCls);
+      root.classList.remove(delCls);
+      root.setAttribute('data-platform', plat);
+    }
+    if (document.body) {
+      document.body.classList.add(addCls);
+      document.body.classList.remove(delCls);
+      document.body.dataset.platform = plat;
+    }
+  }
+
+  applyPlatformClasses(IS_WIN_UA);
+
   function parseError(raw) {
     let text = '';
     if (typeof raw === 'string') text = raw;
@@ -21,6 +43,26 @@
   }
 
   const RBApi = {
+    isWindows: IS_WIN_UA,
+    protocolBase(scheme) {
+      const s = String(scheme || '').replace(/:$/, '');
+      return RBApi.isWindows ? ('http://' + s + '.localhost') : (s + '://localhost');
+    },
+    fixProtocolUrl(u) {
+      if (RBApi.isWindows && typeof u === 'string') {
+        if (u.indexOf('rbres://localhost/') === 0) return 'http://rbres.localhost/' + u.slice('rbres://localhost/'.length);
+        if (u.indexOf('rbpdf://localhost/') === 0) return 'http://rbpdf.localhost/' + u.slice('rbpdf://localhost/'.length);
+      }
+      return u;
+    },
+    // 由 app_start_info 的既有调用方回传确认平台，避免重复调用 app_start_info 消费 openPaths
+    confirmPlatform(info) {
+      if (info && typeof info.platform === 'string' && info.platform) {
+        const win = info.platform === 'windows';
+        RBApi.isWindows = win;
+        applyPlatformClasses(win);
+      }
+    },
     async invoke(cmd, args) {
       if (!coreInvoke) throw parseError('Tauri IPC 未初始化（请在桌面应用中打开）');
       try {
@@ -140,4 +182,56 @@
 
   window.RBApi = RBApi;
   window.RBTheme = RBTheme;
+
+  const WIN_TITLES = {
+    'lib-open-btn': '打开文件直接阅读 (Ctrl+O)',
+    'lib-import-btn': '导入书籍 (Ctrl+Shift+O)',
+    'lib-settings-btn': '设置 (Ctrl+,)',
+    'rd-toc-toggle': '目录与导航 (Ctrl+T)',
+    'rd-bookmark-btn': '添加/移除书签 (Ctrl+D)',
+    'rd-annotations-btn': '书签与批注 (Ctrl+Shift+B)',
+    'rd-search-toggle': '书内搜索 (Ctrl+F)',
+    'rd-style-btn': '排版与翻页 (Aa / Ctrl+,)',
+    'rd-fullscreen-btn': '全屏 (Ctrl+Enter / F11)',
+    'rd-search-prev': '上一处 (Ctrl+Shift+G / Shift+Enter)',
+    'rd-search-next': '下一处 (Ctrl+G / Enter)',
+    'rd-pdf-zoom-out': '缩小 (Ctrl+-)',
+    'rd-pdf-zoom-in': '放大 (Ctrl++)',
+    'rd-layout-toggle': '分页 / 连续滚动切换 (Ctrl+M)'
+  };
+
+  function applyPlatformUi() {
+    applyPlatformClasses(RBApi.isWindows);
+    if (!RBApi.isWindows) return;
+    Object.keys(WIN_TITLES).forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.title = WIN_TITLES[id];
+    });
+    document.querySelectorAll('[title*="⌘"]').forEach((el) => {
+      el.title = el.title
+        .replace(/⇧⌘/g, 'Ctrl+Shift+')
+        .replace(/⌃⌘/g, 'Ctrl+')
+        .replace(/⌘\s*/g, 'Ctrl+')
+        .replace(/⌥\s*/g, 'Alt+')
+        .replace(/⏎/g, 'Enter');
+    });
+    document.querySelectorAll('[data-rd-action="reveal-finder"]').forEach((el) => {
+      el.textContent = '在资源管理器中显示原文件';
+    });
+    const ff = document.getElementById('set-font-family');
+    if (ff) {
+      const labels = { sans: '微软雅黑无衬线', song: '宋体（SimSun）', serif: '优雅衬线（中文宋体）' };
+      Object.keys(labels).forEach((val) => {
+        const opt = ff.querySelector('option[value="' + val + '"]');
+        if (opt) opt.textContent = labels[val];
+      });
+    }
+    const badge = document.getElementById('lib-perf-badge');
+    if (badge) badge.textContent = 'Rust Native · PDFium · WebView2';
+    const lead = document.querySelector('#lib-empty-state .empty-lead');
+    if (lead) lead.innerHTML = '把喜欢的书放进来。极速打开、温柔护眼、仿真翻页，<br>阅读进度和书签永远保存在你自己的电脑上。';
+  }
+
+  applyPlatformUi();
+  window.addEventListener('DOMContentLoaded', applyPlatformUi);
 })();

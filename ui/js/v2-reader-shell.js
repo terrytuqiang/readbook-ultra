@@ -212,8 +212,9 @@
       if (!total && info.sections) total = info.sections.length;
       var limit = Math.min(total, 400);
       var sid = encodeURIComponent(info.sessionId || "");
+      var rbpdfBase = (window.RBApi && window.RBApi.protocolBase) ? window.RBApi.protocolBase('rbpdf') : ((navigator.userAgent || '').indexOf('Windows') >= 0 ? 'http://rbpdf.localhost' : 'rbpdf://localhost');
       for (var p = 0; p < limit; p++) {
-        var src = 'rbpdf://localhost/' + sid + '/' + p + '?w=240';
+        var src = rbpdfBase + '/' + sid + '/' + p + '?w=240';
         html += "<div class='thumb-item' data-page='" + p + "'><img loading='lazy' decoding='async' src='" + src + "'>";
         html += "<div class='thumb-cap'>第 " + (p + 1) + " 页</div></div>";
       }
@@ -524,6 +525,7 @@
   }
 
   function handleKeydown(e) {
+    if (e.defaultPrevented) return;
     var r = R();
     var st = r && r.state;
     var rv = $('reader-view');
@@ -543,22 +545,24 @@
       if (a.backToLibrary) a.backToLibrary();
       return;
     }
-    var ae = document.activeElement;
+    var isWin = !!(window.RBApi && window.RBApi.isWindows);
+    if (isWin && (e.key === 'F11' || e.code === 'F11')) {
+      e.preventDefault();
+      if (r.toggleFullscreen) r.toggleFullscreen();
+      return;
+    }
+    var targetDoc = (e.target && e.target.nodeType === 9) ? e.target : (e.target && e.target.ownerDocument ? e.target.ownerDocument : document);
+    var ae = targetDoc.activeElement || document.activeElement;
     var tag = ae && ae.tagName ? ae.tagName.toUpperCase() : '';
-    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (ae && ae.isContentEditable)) return;
-    var rtl = !!(st.info && st.info.rtl);
     function clickId(id) { var el = $(id); if (el) el.click(); }
     function setFont(delta) {
       var cur = (a.settings && a.settings.fontSize) || 19;
       var next = Math.min(32, Math.max(13, cur + delta));
       if (a.updateSettings) a.updateSettings({ fontSize: next });
     }
-    if (e.altKey && !e.metaKey && !e.ctrlKey && (k === 'h' || e.code === 'KeyH')) {
-      e.preventDefault();
-      if (st.marks && st.marks.applyHighlight) st.marks.applyHighlight((a.settings && a.settings.lastHighlightColor) || 'yellow', false);
-      return;
-    }
     if (e.metaKey || e.ctrlKey) {
+      // Windows AltGr 组合键（ctrl+alt）不触发阅读快捷键
+      if (isWin && e.altKey) return;
       if (k === 'd') { e.preventDefault(); if (st.marks && st.marks.toggleBookmark) st.marks.toggleBookmark(); }
       else if (k === 't') { e.preventDefault(); switchPanel(e.shiftKey ? 'thumbs' : 'toc'); }
       else if (k === 'b' && e.shiftKey) { e.preventDefault(); switchPanel('bookmarks'); }
@@ -572,10 +576,19 @@
       else if (e.key === '-') { e.preventDefault(); if (st.isPdf) clickId('rd-pdf-zoom-out'); else setFont(-1); }
       else if (e.key === '0') { e.preventDefault(); if (st.isPdf) clickId('rd-pdf-fit-page'); else if (a.updateSettings) a.updateSettings({ fontSize: 19 }); }
       else if (e.key === 'Enter') { e.preventDefault(); if (r.toggleFullscreen) r.toggleFullscreen(); }
-      else if (k === 'm' && e.ctrlKey) {
+      else if (k === 'm' && (e.ctrlKey || isWin)) {
         e.preventDefault();
-        if (a.updateSettings) a.updateSettings({ flowMode: (a.settings && a.settings.flowMode === 'scroll') ? 'paginate' : 'scroll' });
+        if (a.updateSettings) a.updateSettings({ flowMode: (a.settings && a.settings.flowMode === 'scroll') ? 'page' : 'scroll' });
       }
+      else if (k === 'o' && isWin) { e.preventDefault(); clickId('lib-open-btn'); }
+      else if (isWin && (k === 'p' || k === 's' || k === 'u')) { e.preventDefault(); }
+      return;
+    }
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (ae && ae.isContentEditable)) return;
+    var rtl = !!(st.info && st.info.rtl);
+    if (e.altKey && !e.metaKey && !e.ctrlKey && (k === 'h' || e.code === 'KeyH')) {
+      e.preventDefault();
+      if (st.marks && st.marks.applyHighlight) st.marks.applyHighlight((a.settings && a.settings.lastHighlightColor) || 'yellow', false);
       return;
     }
     if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -661,6 +674,7 @@
 
   window.RBReaderShell = {
     mountOnce: mountOnce,
+    handleKeydown: handleKeydown,
     onOpened: onOpened,
     onPositionChanged: onPositionChanged,
     openSearch: openSearch,

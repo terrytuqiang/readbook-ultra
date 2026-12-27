@@ -2,9 +2,11 @@
 
 > 为阅读而生，而非为管理而生 —— **秒开、轻盈、护眼、有翻书的手感。**
 
-ReadBook Ultra 是一款使用 **Rust + Tauri 2 + macOS 原生 WKWebView** 开发的本地电子书阅读器（Intel x86_64 原生 Mach-O，主程序仅约 12.9 MB，DMG 安装包约 5.7 MB）。
+ReadBook Ultra 是一款使用 **Rust + Tauri 2** 开发的本地电子书阅读器（macOS 使用系统 WKWebView，Intel x86_64 原生 Mach-O，主程序约 12.9 MB，DMG 安装包约 5.7 MB；Windows 10/11 使用系统 WebView2）。
 
 它针对当前阅读器常见痛点设计：Electron 阅读器捆绑 Chromium 内存动辄上 GB、PDF 阅读器只抽纯文本丢版面、Kindle 格式支持停留在 2009 年的假解析、批注重排后漂移、退出重开丢进度。
+
+> **Windows 10/11 支持**：当前分支 `feat/windows-port` 在最大化复用原有 Rust 内核（EPUB/MOBI/AZW3/TXT/DOCX/KFX 解析、mmap 会话、SQLite、书签批注）和前端 `ui/` 的基础上完成了 Windows 原生移植，支持 NSIS 安装包与桌面快捷方式。完整说明见 [docs/WINDOWS.md](docs/WINDOWS.md)。
 
 ## 立即打开与安装
 
@@ -45,17 +47,47 @@ ReadBook Ultra 是一款使用 **Rust + Tauri 2 + macOS 原生 WKWebView** 开�
 ### PDF 原版面（macOS 系统 PDFKit 渲染，不抽纯文本）
 ![PDF 原版面](docs/screenshots/10-pdf-reader.png)
 
+## Windows 10/11 构建、测试与安装
+
+前置条件：Windows 10 (1809+) / Windows 11、Rust MSVC 工具链（`rustup` 默认 `x86_64-pc-windows-msvc`）、Visual Studio 2022 Build Tools（C++ 工作负载）、WebView2 Runtime（Windows 11 及新版 Windows 10 已预装）、Node.js（仅用于运行 Tauri CLI 打包）与 Python 3（生成测试样书）。
+
+```powershell
+# 1) 安装 Tauri CLI（若 node_modules 尚未包含 win32-x64 二进制）
+npm install --no-audit --no-fund
+npm install --no-save --no-audit --no-fund @tauri-apps/cli-win32-x64-msvc@2.10.1
+
+# 2) Rust 单元与集成测试（自动包含 PDFium 渲染/大纲/密码/搜索、.doc Word COM 转换等测试）
+cargo test --release --manifest-path src-tauri/Cargo.toml -- --nocapture
+
+# 3) WebView2 真实端到端测试（15 个场景 + 自动截图 + GPU 渲染器信息记录）
+.\scripts\run_e2e.ps1 -ExePath src-tauri\target\release\readbook-ultra.exe
+
+# 4) 构建 NSIS 安装包（自动导入 vcvars64 环境；生成 currentUser 安装包，无需 UAC 管理员权限）
+.\scripts\build_windows.ps1
+
+# 5) 安装到本机（静默安装当前用户）
+& (Get-ChildItem src-tauri\target\release\bundle\nsis\*-setup.exe | Select-Object -First 1).FullName /S
+```
+
+Windows 端安装后（NSIS 按当前用户安装，默认目录 `%LOCALAPPDATA%\ReadBook Ultra\`）：目录内含 `readbook-ultra.exe`、`pdfium.dll` 与许可证文件、`uninstall.exe`，开始菜单创建 `ReadBook Ultra` 快捷方式，并注册 `.epub` / `.pdf` 等文件关联（双击经命令行参数冷启动直接阅读，已运行时经单实例转发在原窗口打开）。数据库位于 `%APPDATA%\com.readbookultra.reader\readbook-ultra.db`，转换缓存与封面缩略图位于 `%LOCALAPPDATA%\com.readbookultra.reader\Cache\`。详见 [docs/WINDOWS.md](docs/WINDOWS.md)。
+
+### Windows 安装版实拍（Windows 11 原生窗口 + WebView2 GPU 渲染）
+
+![Windows 安装版书库（冷启动重开持久化）](docs/screenshots-windows/01-library-installed.png)
+
+![Windows 安装版 PDF 原版面（PDFium 渲染）](docs/screenshots-windows/02-pdf-pdfium-installed.png)
+
 ## 支持格式与 Kindle / DRM 边界（诚实说明）
 
 | 格式 | 支持程度 | 实现说明与边界 |
 |---|---|---|
 | **EPUB 2 / 3** | 完整支持（无 DRM） | mmap 原文件、先读 ZIP 中央目录与 OPF/NCX/NAV；章节与图片懒加载；支持目录层级、内嵌图片、IDPF/Adobe 标准内嵌字体解混淆、封面提取、超大 HTML 自动切虚拟小节。带 `encryption.xml` 加密的 DRM EPUB 明确拒绝并给出提示。 |
-| **PDF** | 完整支持 | 直接调用 macOS 系统 **PDFKit** 原版面渲染为 PNG（通过自定义 `rbpdf://` 二进制协议传给 `<img>`），保留原图表与排版；专用串行工作线程 + 48 页 LRU 缓存 + 邻页低优先级预取；支持大纲目录、密码解锁、全文搜索及页面命中高亮框、单页/双页/连续滚动、缩放、旋转、裁白边。 |
+| **PDF** | 完整支持 | macOS 调用系统 **PDFKit**；Windows 调用 **PDFium**（随安装包分发的 `pdfium.dll`），均按原版面渲染为位图经自定义 `rbpdf` 二进制协议传给 `<img>`（Windows 默认传输免压缩 BMP 以省去 PNG 编解码开销，另支持 `fmt=png`），保留原图表与排版；专用工作线程 + 48 页 LRU 缓存 + 邻页低优先级预取；支持大纲目录、密码解锁、全文搜索及页面命中高亮框、单页/双页/连续滚动、缩放、旋转、裁白边。 |
 | **MOBI / PRC** | 完整支持（无 DRM） | 纯 Rust 解析 PalmDB/PalmDOC 压缩（含 HUFF/CDIC）、EXTH 元数据、`filepos`/`recindex` 链接与图片、目录索引，转换为合法 CRC32 的内部 EPUB 缓存落盘并 **mmap**，二次打开毫秒级。自动从 `《书名》...作者：xxx` 文件名智能清洗标题与作者。 |
 | **AZW / AZW3 (KF8)** | 完整支持（无 DRM） | 支持纯 KF8 与 MOBI6+KF8 合体（BOUNDARY）书、HUFF/CDIC 解压、SKEL/FRAG 碎片骨架重组、`kindle:pos`/`embed`/`flow` 引用重写、内嵌字体 FONT 解压与解混淆。 |
 | **TXT** | 完整支持 | BOM 识别（UTF-8/16/32）→ 严格 UTF-8 → `chardetng` + GB18030 回退，支持 GBK/GB2312/BIG5 等中文编码（实测无乱码）；智能识别“第X章/回”等目录并去假目录页；**默认横排**，也可手动切竖排。 |
 | **DOCX** | 完整支持 | 纯 Rust 解析标题层级目录、粗斜体/上下标、列表、表格、超链接、书签、脚注/尾注、ruby 注音。 |
-| **DOC / ODT / RTF** | 支持 | `.doc` 调用 macOS 自带 `textutil` 转换；`.odt` / `.rtf` 内置纯 Rust 解析（含中文代码页解码）。 |
+| **DOC / ODT / RTF** | 支持 | `.doc` 在 macOS 调用自带 `textutil` 转换；Windows 优先调用本机 Word COM 转为 RTF（未装 Word 时回退 LibreOffice 或 Calibre），再复用与 macOS 相同的纯 Rust RTF→EPUB 解析器；`.odt` / `.rtf` 内置纯 Rust 解析（含中文代码页解码）。 |
 | **Kindle `.kfx`** | 非 DRM 单体尽力支持 | 预检 DRM 标记后，对单体非 DRM CONT KFX 用 MIT 许可的 `ebook-rs` 解析；多文件 `.kfx-zip`、分片目录或复杂转换可在软件内一键调用本机已安装 Calibre 的 `ebook-convert`（若已安装）。 |
 | **FB2 / Markdown / HTML** | 附加支持 | 本地解析转换后统一排版。 |
 

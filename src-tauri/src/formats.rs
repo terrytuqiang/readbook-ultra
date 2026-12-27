@@ -812,7 +812,7 @@ fn split_html_on_h12(html: &str) -> Vec<String> {
 
 fn find_calibre_binary() -> Option<PathBuf> {
     let home = std::env::var("HOME").unwrap_or_default();
-    let candidates = [
+    let mut candidates: Vec<String> = vec![
         "/Applications/calibre.app/Contents/MacOS/ebook-convert".to_string(),
         "/Applications/Calibre.app/Contents/MacOS/ebook-convert".to_string(),
         format!(
@@ -822,21 +822,268 @@ fn find_calibre_binary() -> Option<PathBuf> {
         "/usr/local/bin/ebook-convert".to_string(),
         "/opt/homebrew/bin/ebook-convert".to_string(),
     ];
+    if cfg!(windows) {
+        let local_app = std::env::var("LOCALAPPDATA").unwrap_or_default();
+        let pf = std::env::var("ProgramFiles").unwrap_or_else(|_| "C:\\Program Files".to_string());
+        let pf86 = std::env::var("ProgramFiles(x86)")
+            .unwrap_or_else(|_| "C:\\Program Files (x86)".to_string());
+        candidates.extend([
+            "C:\\Program Files\\Calibre2\\ebook-convert.exe".to_string(),
+            "C:\\Program Files (x86)\\Calibre2\\ebook-convert.exe".to_string(),
+            "C:\\Program Files\\Calibre\\ebook-convert.exe".to_string(),
+            format!("{}\\Calibre2\\ebook-convert.exe", pf),
+            format!("{}\\Calibre2\\ebook-convert.exe", pf86),
+            format!("{}\\Programs\\calibre\\ebook-convert.exe", local_app),
+            format!("{}\\Programs\\Calibre\\ebook-convert.exe", local_app),
+        ]);
+    }
     for c in candidates {
         let p = PathBuf::from(c);
         if p.is_file() {
             return Some(p);
         }
     }
+    let exe_name = if cfg!(windows) {
+        "ebook-convert.exe"
+    } else {
+        "ebook-convert"
+    };
     if let Some(paths) = std::env::var_os("PATH") {
         for dir in std::env::split_paths(&paths) {
-            let p = dir.join("ebook-convert");
+            let p = dir.join(exe_name);
             if p.is_file() {
                 return Some(p);
             }
         }
     }
     None
+}
+
+/// Decode legacy RTF \'xx bytes using the WHATWG encoding label supplied by fumi-office
+/// (e.g. "gbk", "big5", "shift_jis", "euc-kr"). Word writes Chinese body text as \uN
+/// escapes which fumi-office decodes natively; this handles non-Unicode font/legacy runs.
+fn decode_rtf_codepage(label: &str, bytes: &[u8]) -> String {
+    if label == "gbk" || label == "gb18030" {
+        return GB18030.decode(bytes).0.into_owned();
+    }
+    if label == "windows-1252" {
+        return WINDOWS_1252.decode(bytes).0.into_owned();
+    }
+    let enc = Encoding::for_label(label.as_bytes()).unwrap_or(WINDOWS_1252);
+    enc.decode(bytes).0.into_owned()
+}
+
+fn is_rtf_bytes(bytes: &[u8]) -> bool {
+    if bytes.len() <= 20 {
+        return false;
+    }
+    let head: Vec<u8> = bytes
+        .iter()
+        .copied()
+        .skip_while(|b| b.is_ascii_whitespace())
+        .take(8)
+        .collect();
+    head.starts_with(b"{\\rtf") || head.starts_with(b"{\\urtf")
+}
+
+fn rtf_bytes_to_epub(rtf: &[u8]) -> Result<Vec<u8>, String> {
+    let epub = fumi_office::rtf_to_epub(rtf, &|label: &str, b: &[u8]| decode_rtf_codepage(label, b));
+    if epub.len() < 22 || !epub.starts_with(b"PK") {
+        return Err("RTF 转换生成的内部 EPUB 无效".to_string());
+    }
+    Ok(epub)
+}
+
+fn find_soffice_binary() -> Option<PathBuf> {
+    let pf = std::env::var("ProgramFiles").unwrap_or_else(|_| "C:\\Program Files".to_string());
+    let pf86 = std::env::var("ProgramFiles(x86)")
+        .unwrap_or_else(|_| "C:\\Program Files (x86)".to_string());
+    let candidates = [
+        PathBuf::from("C:\\Program Files\\LibreOffice\\program\\soffice.exe"),
+        PathBuf::from("C:\\Program Files (x86)\\LibreOffice\\program\\soffice.exe"),
+        PathBuf::from(format!("{}\\LibreOffice\\program\\soffice.exe", pf)),
+        PathBuf::from(format!("{}\\LibreOffice\\program\\soffice.exe", pf86)),
+    ];
+    for p in candidates {
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    let exe_name = if cfg!(windows) { "soffice.exe" } else { "soffice" };
+    if let Some(paths) = std::env::var_os("PATH") {
+        for dir in std::env::split_paths(&paths) {
+            let p = dir.join(exe_name);
+            if p.is_file() {
+                return Some(p);
+            }
+        }
+    }
+    None
+}
+
+fn doc_tmp_unique(tag: &str) -> String {
+    static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let seq = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    format!("rb-{}-{}-{}-{}", tag, std::process::id(), nanos, seq)
+}
+
+/// Convert legacy binary .doc to EPUB bytes on Windows:
+/// 1) Word COM (powershell.exe) -> RTF -> fumi-office rtf_to_epub
+/// 2) LibreOffice soffice --headless --convert-to rtf -> RTF -> rtf_to_epub
+/// 3) Calibre ebook-convert -> EPUB directly
+/// Only cross-platform std/process APIs are used so this also compiles on macOS.
+fn convert_doc_epub_bytes(path: &Path) -> Result<Vec<u8>, String> {
+    let src = path.to_string_lossy().into_owned();
+    let mut errors: Vec<String> = Vec::new();
+
+    // 1) Microsoft Word COM automation -> wdFormatRTF (6)
+    let tmp_rtf = std::env::temp_dir().join(format!("{}.rtf", doc_tmp_unique("doc-word")));
+    let esc_ps = |s: &str| s.replace('\'', "''");
+    let mut script = String::from("$ErrorActionPreference = 'Stop'\n$src = '");
+    script.push_str(&esc_ps(&src));
+    script.push_str("'\n$dst = '");
+    script.push_str(&esc_ps(&tmp_rtf.to_string_lossy()));
+    script.push_str(
+        "'\n$word = $null; $doc = $null\ntry {\n  $word = New-Object -ComObject Word.Application\n  $word.Visible = $false\n  $word.DisplayAlerts = 0\n  $doc = $word.Documents.Open($src, $false, $true)\n  $doc.SaveAs2($dst, 6)\n  $doc.Close(0)\n  $doc = $null\n  $word.Quit()\n  $word = $null\n} finally {\n  if ($null -ne $doc) { try { $doc.Close(0) } catch {} }\n  if ($null -ne $word) { try { $word.Quit() } catch {} }\n  [GC]::Collect()\n  [GC]::WaitForPendingFinalizers()\n}",
+    );
+    match crate::util::run_command_timeout(
+        "powershell.exe",
+        &[
+            "-NoProfile",
+            "-NonInteractive",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-Command",
+            &script,
+        ],
+        90,
+    ) {
+        Ok((ok, _out, err)) => {
+            let rtf_read = std::fs::read(&tmp_rtf);
+            let _ = std::fs::remove_file(&tmp_rtf);
+            if ok {
+                if let Ok(bytes) = rtf_read {
+                    if is_rtf_bytes(&bytes) {
+                        match rtf_bytes_to_epub(&bytes) {
+                            Ok(epub) => return Ok(epub),
+                            Err(e) => errors.push(format!("Word RTF 解析失败：{}", e)),
+                        }
+                    } else {
+                        errors.push("Word 输出的 RTF 文件头无效".to_string());
+                    }
+                } else {
+                    errors.push("Word 未生成 RTF 输出文件".to_string());
+                }
+            } else {
+                let msg = err.trim();
+                errors.push(format!(
+                    "Word COM 转换失败：{}",
+                    if msg.is_empty() { "未知错误" } else { msg }
+                ));
+            }
+        }
+        Err(e) => {
+            let _ = std::fs::remove_file(&tmp_rtf);
+            errors.push(format!("Word COM 启动失败：{}", e));
+        }
+    }
+
+    // 2) LibreOffice headless -> RTF
+    if let Some(soffice) = find_soffice_binary() {
+        let tmp_dir = std::env::temp_dir().join(doc_tmp_unique("doc-lo"));
+        if std::fs::create_dir_all(&tmp_dir).is_ok() {
+            let outdir_str = tmp_dir.to_string_lossy().into_owned();
+            let run_res = crate::util::run_command_timeout(
+                &soffice.to_string_lossy(),
+                &[
+                    "--headless",
+                    "--norestore",
+                    "--convert-to",
+                    "rtf",
+                    "--outdir",
+                    &outdir_str,
+                    &src,
+                ],
+                90,
+            );
+            let stem = path
+                .file_stem()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_else(|| "out".to_string());
+            let expected = tmp_dir.join(format!("{}.rtf", stem));
+            let rtf_file = if expected.is_file() {
+                Some(expected)
+            } else {
+                std::fs::read_dir(&tmp_dir)
+                    .ok()
+                    .and_then(|rd| {
+                        rd.filter_map(|e| e.ok().map(|x| x.path()))
+                            .find(|p| {
+                                p.extension()
+                                    .map(|x| x.to_string_lossy().eq_ignore_ascii_case("rtf"))
+                                    .unwrap_or(false)
+                            })
+                    })
+            };
+            let rtf_read = rtf_file.and_then(|p| std::fs::read(p).ok());
+            let _ = std::fs::remove_dir_all(&tmp_dir);
+            if let Some(bytes) = rtf_read {
+                if is_rtf_bytes(&bytes) {
+                    match rtf_bytes_to_epub(&bytes) {
+                        Ok(epub) => return Ok(epub),
+                        Err(e) => errors.push(format!("LibreOffice RTF 解析失败：{}", e)),
+                    }
+                } else {
+                    errors.push("LibreOffice 输出的 RTF 头无效".to_string());
+                }
+            } else {
+                let err_brief = run_res
+                    .ok()
+                    .map(|(ok, _, e)| format!("ok={}, err={}", ok, e.trim()))
+                    .unwrap_or_else(|| "启动失败".to_string());
+                errors.push(format!("LibreOffice 未输出 RTF（{}）", err_brief));
+            }
+        } else {
+            errors.push("无法创建 LibreOffice 临时目录".to_string());
+        }
+    } else {
+        errors.push("未找到 LibreOffice soffice.exe".to_string());
+    }
+
+    // 3) Calibre ebook-convert -> EPUB
+    if let Some(bin) = find_calibre_binary() {
+        let tmp_epub = std::env::temp_dir().join(format!("{}.epub", doc_tmp_unique("doc-cal")));
+        let dst_str = tmp_epub.to_string_lossy().into_owned();
+        let run_res = crate::util::run_command_timeout(
+            &bin.to_string_lossy(),
+            &[src.as_str(), dst_str.as_str()],
+            120,
+        );
+        let epub_read = std::fs::read(&tmp_epub);
+        let _ = std::fs::remove_file(&tmp_epub);
+        if let Ok(bytes) = epub_read {
+            if bytes.len() >= 22 && bytes.starts_with(b"PK\x03\x04") {
+                return Ok(bytes);
+            }
+        }
+        let err_brief = run_res
+            .ok()
+            .map(|(ok, _, e)| format!("ok={}, err={}", ok, e.trim()))
+            .unwrap_or_else(|| "启动失败".to_string());
+        errors.push(format!("Calibre 转换失败（{}）", err_brief));
+    } else {
+        errors.push("未找到 Calibre ebook-convert.exe".to_string());
+    }
+
+    let brief: String = errors.join("；").chars().take(200).collect();
+    Err(format!(
+        "[UNSUPPORTED]DOC 转换失败（Windows 可安装 Microsoft Word、LibreOffice 或 Calibre 任一组件以支持 .doc）：{}",
+        if brief.is_empty() { "无可用转换器".to_string() } else { brief }
+    ))
 }
 
 pub fn convert_with_calibre_to_path(
@@ -986,7 +1233,7 @@ pub fn open_reflow_backing(
                 }
                 fumi_office::rtf_to_epub(&out, &|_cs, b| GB18030.decode(b).0.into_owned())
             } else {
-                return Err("[UNSUPPORTED]旧版 .doc 格式在当前平台暂不支持".into());
+                convert_doc_epub_bytes(path)?
             }
         }
         "txt" => {
@@ -1101,33 +1348,34 @@ fn probe_for_library_inner(
     };
     match fmt.as_str() {
         "pdf" => {
-            let mgr = pdf_mgr.ok_or_else(|| "[UNSUPPORTED]PDF 引擎仅在 macOS 可用".to_string())?;
-            #[cfg(target_os = "macos")]
-            {
-                let sid = format!(
-                    "probe-{}",
-                    std::process::id() as u64
-                        ^ (std::time::SystemTime::now()
-                            .duration_since(std::time::UNIX_EPOCH)
-                            .unwrap_or_default()
-                            .as_nanos() as u64)
-                );
-                let meta = mgr.open_document(&sid, path, None)?;
-                mgr.close_document(&sid);
-                let cover_png = mgr.render_cover_png(path, 480).ok();
-                return Ok(ProbeMeta {
-                    format: "pdf".into(),
-                    title: crate::util::polish_title_string(&clean_filename_title(path)),
-                    author: String::new(),
-                    language: String::new(),
-                    fixed_layout: true,
-                    page_count: meta.page_count as i64,
-                    has_cover: cover_png.is_some(),
-                    cover_bytes: cover_png,
-                });
-            }
-            #[allow(unreachable_code)]
-            Err("[UNSUPPORTED]PDF 不可用".into())
+            let mgr = pdf_mgr.ok_or_else(|| "[UNSUPPORTED]PDF 引擎不可用".to_string())?;
+            let sid = format!(
+                "probe-{}",
+                std::process::id() as u64
+                    ^ (std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .unwrap_or_default()
+                        .as_nanos() as u64)
+            );
+            let meta = match mgr.open_document(&sid, path, None) {
+                Ok(m) => m,
+                Err(e) => {
+                    mgr.close_document(&sid);
+                    return Err(e);
+                }
+            };
+            mgr.close_document(&sid);
+            let cover_png = mgr.render_cover_png(path, 480).ok();
+            Ok(ProbeMeta {
+                format: "pdf".into(),
+                title: crate::util::polish_title_string(&clean_filename_title(path)),
+                author: String::new(),
+                language: String::new(),
+                fixed_layout: true,
+                page_count: meta.page_count as i64,
+                has_cover: cover_png.is_some(),
+                cover_bytes: cover_png,
+            })
         }
         "mobi" | "azw" | "azw3" | "prc" => {
             let raw = std::fs::read(path).map_err(|e| e.to_string())?;
@@ -1184,6 +1432,16 @@ fn probe_for_library_inner(
                 has_cover,
             })
         }
+        "doc" => Ok(ProbeMeta {
+            format: "doc".into(),
+            title: clean_title_candidate("", path),
+            author: String::new(),
+            language: String::new(),
+            fixed_layout: false,
+            page_count: 0,
+            cover_bytes: None,
+            has_cover: false,
+        }),
         "docx" | "odt" => {
             let raw = std::fs::read(path).map_err(|e| e.to_string())?;
             let mut title = String::new();

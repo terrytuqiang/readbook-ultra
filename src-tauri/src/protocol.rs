@@ -131,31 +131,27 @@ pub fn handle_rbpdf(
         Err(_) => return not_found("invalid page index"),
     };
     let mut width: u32 = 1200;
+    let mut want_png = false;
     if let Some(q) = request.uri().query() {
         for kv in q.split('&') {
             if let Some(val) = kv.strip_prefix("w=") {
                 if let Ok(n) = val.parse::<u32>() {
                     width = n;
                 }
+            } else if let Some(fmt) = kv.strip_prefix("fmt=") {
+                if fmt == "png" {
+                    want_png = true;
+                }
             }
         }
     }
-    #[cfg(target_os = "macos")]
-    {
-        // Ensure session exists or belongs to this PDF; render_png handles its own cache & worker.
-        match state.pdf.render_png(&session_id, page_index, width) {
-            Ok(png) => base_response(StatusCode::OK, "image/png", "private, max-age=1800", png),
-            Err(e) => base_response(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "text/plain; charset=utf-8",
-                "no-store",
-                e.into_bytes(),
-            ),
-        }
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = (session_id, page_index, width);
-        not_found("PDF only on macOS")
+    match crate::pdf_engine::render_page_image(&state.pdf, &session_id, page_index, width, want_png) {
+        Ok((bytes, mime)) => base_response(StatusCode::OK, mime, "private, max-age=1800", bytes),
+        Err(e) => base_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "text/plain; charset=utf-8",
+            "no-store",
+            e.into_bytes(),
+        ),
     }
 }

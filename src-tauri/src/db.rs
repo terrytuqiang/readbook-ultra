@@ -122,6 +122,16 @@ const BOOK_FROM: &str = " FROM books b";
 const SELECT_ANN_COLS: &str = "a.id, a.book_id, a.kind, a.section_index, a.char_offset, a.page_index, a.label, a.quote, a.note, a.color, a.locator_json, a.created_at, a.updated_at, b.title, b.format";
 const ANN_FROM: &str = " FROM annotations a LEFT JOIN books b ON b.id=a.book_id";
 
+fn normalize_cover_url(s: String) -> String {
+    #[cfg(windows)]
+    {
+        if let Some(rest) = s.strip_prefix("rbres://localhost/") {
+            return format!("http://rbres.localhost/{}", rest);
+        }
+    }
+    s
+}
+
 fn row_to_book(row: &Row<'_>) -> rusqlite::Result<BookRow> {
     Ok(BookRow {
         id: row.get(0)?,
@@ -140,7 +150,7 @@ fn row_to_book(row: &Row<'_>) -> rusqlite::Result<BookRow> {
         favorite: row.get::<_, i64>(13)? != 0,
         tag: row.get(14)?,
         has_cover: row.get::<_, i64>(15)? != 0,
-        cover_url: row.get(16)?,
+        cover_url: normalize_cover_url(row.get::<_, String>(16)?),
         fixed_layout: row.get::<_, i64>(17)? != 0,
         page_count: row.get(18)?,
         bookmark_count: row.get(19)?,
@@ -265,7 +275,7 @@ impl Db {
                     params![input.path, input.format, title, input.author, input.language, input.file_size, now, input.has_cover, input.fixed_layout, input.page_count],
                 )?;
                 let id = tx.last_insert_rowid();
-                let cover_url = format!("rbres://localhost/cover/{}?v={}", id, now);
+                let cover_url = format!("{}/cover/{}?v={}", crate::util::protocol_base("rbres"), id, now);
                 tx.execute(
                     "UPDATE books SET cover_url=?1 WHERE id=?2",
                     params![cover_url, id],

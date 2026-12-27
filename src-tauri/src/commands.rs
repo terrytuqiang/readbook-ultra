@@ -318,11 +318,8 @@ fn progress_from_row(row: &BookRow) -> ProgressInfo {
 }
 
 fn close_pdf_if_needed(state: &AppState, book: &OpenBook) {
-    #[cfg(target_os = "macos")]
-    {
-        if matches!(&book.inner, OpenBookInner::Pdf { .. }) {
-            state.pdf.close_document(&book.session_id);
-        }
+    if matches!(&book.inner, OpenBookInner::Pdf { .. }) {
+        state.pdf.close_document(&book.session_id);
     }
 }
 
@@ -547,55 +544,48 @@ pub async fn open_book(
 
         let session_id = uuid::Uuid::new_v4().to_string();
         if fmt == "pdf" {
-            #[cfg(target_os = "macos")]
-            {
-                let (book, _meta) = OpenBook::open_pdf(
-                    session_id.clone(),
-                    row.id,
-                    row.path.clone(),
-                    &source_path,
-                    row.cover_url.clone(),
-                    progress.clone(),
-                    row.title.clone(),
-                    row.author.clone(),
-                    &st.pdf,
-                    password.as_deref(),
-                )?;
-                let mut book = book;
-                book.open_ms = t0.elapsed().as_secs_f64() * 1000.0;
-                let thumb = cover_thumb_path(&st.covers_dir, row.id);
-                if !thumb.is_file() {
-                    if let Ok(png) = st.pdf.render_cover_png(&source_path, 480) {
-                        let _ = save_cover_thumbnail_to(&png, &thumb);
-                    }
+            let (book, _meta) = OpenBook::open_pdf(
+                session_id.clone(),
+                row.id,
+                row.path.clone(),
+                &source_path,
+                row.cover_url.clone(),
+                progress.clone(),
+                row.title.clone(),
+                row.author.clone(),
+                &st.pdf,
+                password.as_deref(),
+            )?;
+            let mut book = book;
+            book.open_ms = t0.elapsed().as_secs_f64() * 1000.0;
+            let thumb = cover_thumb_path(&st.covers_dir, row.id);
+            if !thumb.is_file() {
+                if let Ok(png) = st.pdf.render_cover_png(&source_path, 480) {
+                    let _ = save_cover_thumbnail_to(&png, &thumb);
                 }
-                let arc = Arc::new(book);
-                let evicted = st.sessions.insert(arc.clone());
-                for old in evicted {
-                    close_pdf_if_needed(&st, &old);
-                }
-                let _ = st.db.save_progress(
-                    row.id,
-                    &ProgressInput {
-                        section_index: row.section_index,
-                        char_offset: row.last_char_offset,
-                        page_index: row.page_index,
-                        percent: row.progress,
-                        progress_label: row.progress_label.clone(),
-                        locator_json: row.progress_locator.clone(),
-                        page_count: if row.page_count > 0 {
-                            Some(row.page_count)
-                        } else {
-                            None
-                        },
+            }
+            let arc = Arc::new(book);
+            let evicted = st.sessions.insert(arc.clone());
+            for old in evicted {
+                close_pdf_if_needed(&st, &old);
+            }
+            let _ = st.db.save_progress(
+                row.id,
+                &ProgressInput {
+                    section_index: row.section_index,
+                    char_offset: row.last_char_offset,
+                    page_index: row.page_index,
+                    percent: row.progress,
+                    progress_label: row.progress_label.clone(),
+                    locator_json: row.progress_locator.clone(),
+                    page_count: if row.page_count > 0 {
+                        Some(row.page_count)
+                    } else {
+                        None
                     },
-                );
-                return Ok(arc.build_info(progress));
-            }
-            #[cfg(not(target_os = "macos"))]
-            {
-                return Err("[UNSUPPORTED]PDF 当前仅在 macOS 原生支持".into());
-            }
+                },
+            );
+            return Ok(arc.build_info(progress));
         }
 
         let opened_fmt = if path.as_ref().map(|s| !s.is_empty()).unwrap_or(false) && fmt == "epub" {
@@ -705,23 +695,12 @@ pub async fn search_in_book(
             .sessions
             .get(&session_id)
             .ok_or_else(|| "阅读会话已失效".to_string())?;
-        #[cfg(target_os = "macos")]
-        {
-            book.search(
-                &query,
-                max_results.unwrap_or(200),
-                case_sensitive.unwrap_or(false),
-                &st.pdf,
-            )
-        }
-        #[cfg(not(target_os = "macos"))]
-        {
-            book.search(
-                &query,
-                max_results.unwrap_or(200),
-                case_sensitive.unwrap_or(false),
-            )
-        }
+        book.search(
+            &query,
+            max_results.unwrap_or(200),
+            case_sensitive.unwrap_or(false),
+            &st.pdf,
+        )
     })
     .await
     .map_err(|e| e.to_string())?
@@ -734,7 +713,6 @@ pub async fn prefetch_pdf(
     pages: Vec<usize>,
     width: Option<u32>,
 ) -> Result<(), String> {
-    #[cfg(target_os = "macos")]
     state
         .pdf
         .prefetch(&session_id, &pages, width.unwrap_or(1200));
@@ -747,14 +725,7 @@ pub async fn get_pdf_page_info(
     session_id: String,
     page_index: usize,
 ) -> Result<crate::pdf_engine::PdfPageInfo, String> {
-    #[cfg(target_os = "macos")]
-    {
-        state.pdf.page_info(&session_id, page_index)
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        Err("PDF 仅在 macOS 可用".into())
-    }
+    state.pdf.page_info(&session_id, page_index)
 }
 
 #[tauri::command]
@@ -843,7 +814,16 @@ pub async fn reveal_in_finder(path: String) -> Result<(), String> {
             Err("在 Finder 中显示失败".into())
         }
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    {
+        // explorer.exe frequently exits with code 1 even on success; only check spawn success.
+        std::process::Command::new("explorer.exe")
+            .arg(format!("/select,\"{}\"", path))
+            .spawn()
+            .map_err(|_| "在资源管理器中显示失败".to_string())?;
+        Ok(())
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
     {
         Err("当前平台不支持".into())
     }
@@ -862,7 +842,39 @@ pub async fn open_with_external(path: String) -> Result<(), String> {
             .map_err(|e| e.to_string())?;
         Ok(())
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        use windows::core::PCWSTR;
+        use windows::Win32::UI::Shell::ShellExecuteW;
+        use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+        let wide: Vec<u16> = std::ffi::OsStr::new(&path)
+            .encode_wide()
+            .chain(std::iter::once(0u16))
+            .collect();
+        let hinst = unsafe {
+            ShellExecuteW(
+                None,
+                PCWSTR::null(),
+                PCWSTR(wide.as_ptr()),
+                PCWSTR::null(),
+                PCWSTR::null(),
+                SW_SHOWNORMAL,
+            )
+        };
+        // ShellExecute returns HINSTANCE > 32 on success.
+        let code = hinst.0 as usize;
+        if code > 32 {
+            Ok(())
+        } else {
+            Err(format!(
+                "使用系统默认应用打开文件失败（ShellExecute 返回码 {}）",
+                code
+            ))
+        }
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
     {
         Err("当前平台不支持".into())
     }
@@ -896,10 +908,107 @@ pub async fn open_in_kindle(path: String) -> Result<(), String> {
         }
         Err("本机未安装 Kindle 应用或无法用 Kindle 打开该文件".into())
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    {
+        let mut candidates: Vec<PathBuf> = Vec::new();
+        if let Ok(la) = std::env::var("LOCALAPPDATA") {
+            candidates.push(PathBuf::from(la).join("Amazon\\Kindle\\application\\Kindle.exe"));
+        }
+        let pf86 = std::env::var("ProgramFiles(x86)")
+            .unwrap_or_else(|_| "C:\\Program Files (x86)".to_string());
+        let pf = std::env::var("ProgramFiles").unwrap_or_else(|_| "C:\\Program Files".to_string());
+        candidates.push(PathBuf::from(&pf86).join("Amazon\\Kindle\\Kindle.exe"));
+        candidates.push(PathBuf::from(&pf).join("Amazon\\Kindle\\Kindle.exe"));
+        candidates.push(PathBuf::from(&pf).join("Kindle\\Kindle.exe"));
+
+        for exe in candidates {
+            if exe.is_file() {
+                if std::process::Command::new(&exe).arg(&path).spawn().is_ok() {
+                    return Ok(());
+                }
+            }
+        }
+        if let Some(reg_exe) = kindle_exe_from_app_paths() {
+            if reg_exe.is_file() {
+                if std::process::Command::new(&reg_exe).arg(&path).spawn().is_ok() {
+                    return Ok(());
+                }
+            }
+        }
+        Err("本机未安装 Kindle 应用或无法用 Kindle 打开该文件".into())
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
     {
         Err("当前平台不支持".into())
     }
+}
+
+#[cfg(windows)]
+fn kindle_exe_from_app_paths() -> Option<PathBuf> {
+    use windows::core::PCWSTR;
+    use windows::Win32::System::Registry::{
+        RegCloseKey, RegOpenKeyExW, RegQueryValueExW, HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE,
+        KEY_READ,
+    };
+
+    let encode_wide_os = |s: &str| -> Vec<u16> {
+        use std::os::windows::ffi::OsStrExt;
+        std::ffi::OsStr::new(s)
+            .encode_wide()
+            .chain(std::iter::once(0u16))
+            .collect()
+    };
+    let sub_wide: Vec<u16> = encode_wide_os(
+        "Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\Kindle.exe",
+    );
+
+    for root in [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE] {
+        let mut hkey = HKEY(std::ptr::null_mut());
+        let rc = unsafe { RegOpenKeyExW(root, PCWSTR(sub_wide.as_ptr()), Some(0), KEY_READ, &mut hkey) };
+        if rc.0 != 0 || hkey.0.is_null() {
+            continue;
+        }
+        let mut cb: u32 = 0;
+        let rc_sz = unsafe {
+            RegQueryValueExW(hkey, PCWSTR::null(), None, None, None, Some(&mut cb))
+        };
+        if rc_sz.0 != 0 || cb < 4 || cb > 65536 {
+            let _ = unsafe { RegCloseKey(hkey) };
+            continue;
+        }
+        let mut buf = vec![0u8; cb as usize];
+        let mut ty = windows::Win32::System::Registry::REG_SZ;
+        let rc_rd = unsafe {
+            RegQueryValueExW(
+                hkey,
+                PCWSTR::null(),
+                None,
+                Some(&mut ty),
+                Some(buf.as_mut_ptr()),
+                Some(&mut cb),
+            )
+        };
+        let _ = unsafe { RegCloseKey(hkey) };
+        if rc_rd.0 != 0 {
+            continue;
+        }
+        let n = (cb as usize).min(buf.len()) & !1usize;
+        let units: Vec<u16> = buf[..n]
+            .chunks_exact(2)
+            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .collect();
+        let raw = String::from_utf16_lossy(&units);
+        let cleaned = raw
+            .trim_matches('\0')
+            .trim()
+            .trim_matches('"')
+            .trim()
+            .to_string();
+        if !cleaned.is_empty() {
+            return Some(PathBuf::from(cleaned));
+        }
+    }
+    None
 }
 
 #[tauri::command]
@@ -1001,6 +1110,7 @@ pub async fn app_start_info(state: State<'_, Arc<AppState>>) -> Result<serde_jso
     Ok(serde_json::json!({
         "version": env!("CARGO_PKG_VERSION"),
         "openPaths": open_paths,
+        "platform": std::env::consts::OS,
     }))
 }
 
@@ -1188,9 +1298,120 @@ pub async fn e2e_snapshot(app: AppHandle, name: String) -> Result<String, String
         .await
         .map_err(|e| e.to_string())?
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
     {
-        Err("仅支持 macOS 截图".into())
+        use webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG;
+        use windows::Win32::System::Com::{STREAM_SEEK_END, STREAM_SEEK_SET};
+
+        let safe: String = name
+            .chars()
+            .filter(|c| c.is_alphanumeric() || *c == '-' || *c == '_')
+            .take(60)
+            .collect();
+        let safe = if safe.is_empty() { "shot".to_string() } else { safe };
+        let dir = std::env::var_os("RB_E2E_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| std::env::temp_dir().join("rb-ultra-e2e"));
+        let out = dir.join("shots").join(format!("{}.png", safe));
+        if let Some(p) = out.parent() {
+            std::fs::create_dir_all(p).map_err(|e| e.to_string())?;
+        }
+        let _ = std::fs::remove_file(&out);
+
+        let win = app
+            .get_webview_window("main")
+            .ok_or_else(|| "找不到主窗口".to_string())?;
+        let (tx, rx) = std::sync::mpsc::channel::<Result<(), String>>();
+        let out_cb = out.clone();
+        win.with_webview(move |pw| {
+            let tx_err = tx.clone();
+            let kickoff: Result<(), String> = (|| {
+                let controller = pw.controller();
+                let webview = unsafe { controller.CoreWebView2() }
+                    .map_err(|e| format!("获取 ICoreWebView2 失败：{}", e))?;
+                let stream = unsafe { windows::Win32::UI::Shell::SHCreateMemStream(None) }
+                    .ok_or_else(|| "创建内存 IStream 失败".to_string())?;
+                let stream_read = stream.clone();
+                let handler = webview2_com::CapturePreviewCompletedHandler::create(Box::new(
+                    move |res: windows::core::Result<()>| {
+                        let r: Result<(), String> = (|| {
+                            res.map_err(|e| format!("CapturePreview 异步回调失败：{}", e))?;
+                            let mut end_pos: u64 = 0;
+                            unsafe { stream_read.Seek(0, STREAM_SEEK_END, Some(&mut end_pos)) }
+                                .map_err(|e| format!("定位截图流末尾失败：{}", e))?;
+                            unsafe { stream_read.Seek(0, STREAM_SEEK_SET, None) }
+                                .map_err(|e| format!("定位截图流起点失败：{}", e))?;
+                            let cap = end_pos.min(64 * 1024 * 1024) as usize;
+                            let mut bytes: Vec<u8> = Vec::with_capacity(cap);
+                            let mut buf = [0u8; 65536];
+                            loop {
+                                let mut got: u32 = 0;
+                                let hr = unsafe {
+                                    stream_read.Read(
+                                        buf.as_mut_ptr() as *mut core::ffi::c_void,
+                                        buf.len() as u32,
+                                        Some(&mut got),
+                                    )
+                                };
+                                if hr.is_err() {
+                                    return Err(format!("读取截图流失败：HRESULT {:#x}", hr.0 as u32));
+                                }
+                                if got == 0 || got as usize > buf.len() {
+                                    break;
+                                }
+                                bytes.extend_from_slice(&buf[..got as usize]);
+                                if bytes.len() > 128 * 1024 * 1024 {
+                                    return Err("截图数据大小异常".into());
+                                }
+                            }
+                            if bytes.len() < 8 || !bytes.starts_with(&[0x89, b'P', b'N', b'G']) {
+                                return Err(format!("WebView2 截图非有效 PNG（{} 字节）", bytes.len()));
+                            }
+                            std::fs::write(&out_cb, &bytes)
+                                .map_err(|e| format!("写入截图文件失败：{}", e))?;
+                            Ok(())
+                        })();
+                        let _ = tx.send(r);
+                        Ok(())
+                    },
+                ));
+                unsafe {
+                    webview.CapturePreview(
+                        COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG,
+                        &stream,
+                        &handler,
+                    )
+                }
+                .map_err(|e| format!("启动 CapturePreview 失败：{}", e))?;
+                Ok(())
+            })();
+            if let Err(e) = kickoff {
+                let _ = tx_err.send(Err(e));
+            }
+        })
+        .map_err(|e| format!("调度 WebView2 截图失败：{}", e))?;
+
+        let recv = tauri::async_runtime::spawn_blocking(move || {
+            rx.recv_timeout(std::time::Duration::from_secs(25))
+        })
+        .await
+        .map_err(|e| format!("截图等待任务异常：{}", e))?;
+        match recv {
+            Ok(Ok(())) => {
+                let meta = std::fs::metadata(&out)
+                    .map_err(|e| format!("截图文件未生成：{}", e))?;
+                if meta.len() == 0 {
+                    return Err("截图文件为空".into());
+                }
+                Ok(out.to_string_lossy().into_owned())
+            }
+            Ok(Err(e)) => Err(e),
+            Err(e) => Err(format!("等待 WebView2 截图超时或通道关闭：{}", e)),
+        }
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    {
+        Err("当前平台不支持 E2E 截图".into())
     }
 }
 
@@ -1274,14 +1495,115 @@ fn collect_system_font_families() -> Vec<String> {
     front
 }
 
+#[cfg(windows)]
+unsafe extern "system" fn enum_font_family_proc(
+    lpfont: *const windows::Win32::Graphics::Gdi::LOGFONTW,
+    _tm: *const windows::Win32::Graphics::Gdi::TEXTMETRICW,
+    _font_type: u32,
+    lparam: windows::Win32::Foundation::LPARAM,
+) -> i32 {
+    if !lpfont.is_null() && lparam.0 != 0 {
+        // Safety: lparam is the stack-local Vec<String> kept alive across EnumFontFamiliesExW.
+        let names = &mut *(lparam.0 as *mut Vec<String>);
+        let face = &(*lpfont).lfFaceName;
+        let len = face.iter().position(|&c| c == 0).unwrap_or(face.len());
+        if len > 0 {
+            let s = String::from_utf16_lossy(&face[..len]);
+            let t = s.trim();
+            if !t.is_empty()
+                && !t.starts_with('@')
+                && !t.starts_with('.')
+                && !t.contains("Emoji")
+            {
+                names.push(t.to_string());
+            }
+        }
+    }
+    1
+}
+
+#[cfg(windows)]
+fn collect_system_font_families() -> Vec<String> {
+    use windows::Win32::Foundation::LPARAM;
+    use windows::Win32::Graphics::Gdi::{
+        CreateCompatibleDC, DeleteDC, EnumFontFamiliesExW, LOGFONTW, DEFAULT_CHARSET,
+    };
+
+    let mut out: Vec<String> = Vec::new();
+    unsafe {
+        let hdc = CreateCompatibleDC(None);
+        if !hdc.0.is_null() {
+            let mut lf: LOGFONTW = std::mem::zeroed();
+            lf.lfCharSet = DEFAULT_CHARSET;
+            EnumFontFamiliesExW(
+                hdc,
+                &lf,
+                Some(enum_font_family_proc),
+                LPARAM(&mut out as *mut Vec<String> as isize),
+                0,
+            );
+            let _ = DeleteDC(hdc);
+        }
+    }
+
+    out.sort_by(|a, b| a.to_lowercase().cmp(&b.to_lowercase()));
+    out.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
+
+    let preferred = [
+        "宋体",
+        "SimSun",
+        "微软雅黑",
+        "Microsoft YaHei",
+        "等线",
+        "DengXian",
+        "楷体",
+        "KaiTi",
+        "黑体",
+        "SimHei",
+        "仿宋",
+        "FangSong",
+        "Noto Sans CJK SC",
+        "Noto Serif CJK SC",
+        "Source Han Sans SC",
+        "Source Han Serif SC",
+    ];
+    let mut front: Vec<String> = Vec::new();
+    for p in preferred {
+        if let Some(pos) = out.iter().position(|x| x.eq_ignore_ascii_case(p)) {
+            front.push(out.remove(pos));
+        }
+    }
+    let mut cjk = Vec::new();
+    let mut rest = Vec::new();
+    for x in out {
+        let lower = x.to_lowercase();
+        let is_cjk = ["SC", "TC", "CJK", "Hei", "Song", "Kai", "Fang", "Han"]
+            .iter()
+            .any(|k| x.contains(k))
+            || ["雅黑", "宋", "楷", "黑", "仿"].iter().any(|k| x.contains(k))
+            || lower.contains("hei")
+            || lower.contains("song")
+            || lower.contains("kai")
+            || lower.contains("cjk");
+        if is_cjk {
+            cjk.push(x);
+        } else {
+            rest.push(x);
+        }
+    }
+    front.extend(cjk);
+    front.extend(rest);
+    front
+}
+
 #[tauri::command]
 pub fn list_system_fonts() -> Result<Vec<String>, String> {
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     {
         static CACHE: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
         return Ok(CACHE.get_or_init(collect_system_font_families).clone());
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", windows)))]
     {
         Ok(Vec::new())
     }

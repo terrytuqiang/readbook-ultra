@@ -53,7 +53,9 @@
     var w = Math.round(Number(cssWidthPx || 800) * (window.devicePixelRatio || 1));
     w = ((Math.min(3200, Math.max(160, w)) + 15) >> 4) << 4;
     var p = Math.max(0, Math.floor(Number(pageIndex) || 0));
-    return 'rbpdf://localhost/' + encodeURIComponent(String(sessionId)) + '/' + p + '?w=' + w;
+    var isWinUA = (navigator.userAgent || '').indexOf('Windows') !== -1;
+    var base = (window.RBApi && RBApi.protocolBase) ? RBApi.protocolBase('rbpdf') : (isWinUA ? 'http://rbpdf.localhost' : 'rbpdf://localhost');
+    return base + '/' + encodeURIComponent(String(sessionId)) + '/' + p + '?w=' + w;
   }
 
   function calcSize(pair, availW, availH, fitMode, customScale, rotation, trim) {

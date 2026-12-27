@@ -201,6 +201,8 @@ header#reader-topbar.reader-topbar {
   font-weight: 700;
   color: var(--rd-accent);
   padding: 0 8px;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 .v-sep {
   width: 1px;
@@ -210,6 +212,8 @@ header#reader-topbar.reader-topbar {
 }
 .reader-pdfbar .tb-btn {
   border-radius: 999px;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 .reader-pdfbar .tb-btn.active {
   background: var(--rd-accent);
