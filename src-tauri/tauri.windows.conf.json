@@ -33,7 +33,8 @@
       "resources/pdfium-LICENSE.txt": "pdfium-LICENSE.txt",
       "resources/pdfium-licenses": "pdfium-licenses",
       "../THIRD_PARTY_LICENSES.txt": "THIRD_PARTY_LICENSES.txt",
-      "../LICENSE": "LICENSE.txt"
+      "../LICENSE-MIT": "LICENSE-MIT.txt",
+      "../LICENSE-APACHE": "LICENSE-APACHE.txt"
     },
     "windows": {
       "webviewInstallMode": {

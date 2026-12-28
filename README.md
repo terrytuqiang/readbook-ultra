@@ -204,7 +204,7 @@ Windows 端安装后（NSIS 按当前用户安装，默认目录 `%LOCALAPPDATA%
 
 ## 许可与版权说明
 
-- **项目自有代码采用 [MIT OR Apache-2.0](LICENSE) 双许可**，使用时可任选其一。仓库根目录提供完整的 `LICENSE-MIT` 与 `LICENSE-APACHE` 文本（版权人 `Copyright (c) 2026 terrytuqiang`），`Cargo.toml` 与 `package.json` 均已声明 `MIT OR Apache-2.0`，安装器也通过 `bundle.licenseFile` 展示完整双许可条款。
+- **项目自有代码采用 **MIT OR Apache-2.0** 双许可**，使用时可任选其一。仓库根目录提供完整的 `LICENSE-MIT` 与 `LICENSE-APACHE` 文本（版权人 `Copyright (c) 2026 terrytuqiang`），`Cargo.toml` 与 `package.json` 均已声明 `MIT OR Apache-2.0`，安装器通过 `bundle.licenseFile` 展示 MIT 许可条款并在安装目录附带双许可文本。
 - **第三方组件声明随包分发并在软件内可查**：`THIRD_PARTY_LICENSES.txt` 汇总了运行时 Rust 依赖（含 `Unicode-3.0`、`MPL-2.0` 等）、内嵌 `vendor/fumi` 与 Windows PDFium 全部子组件的版权与许可证文本。它随 Windows NSIS 安装包和 macOS `.app` 资源一起分发，也可在软件内通过「设置 → 关于与开源许可」或阅读器「更多 → 关于与开源许可」直接查看。重新生成：`python3 scripts/generate_third_party_notices.py`。
 - **许可护栏（cargo-deny）**：根目录 `deny.toml` 配置了宽松许可证白名单（含 `MIT`、`Apache-2.0`、`BSD-*`、`ISC`、`Zlib`、`Unicode-3.0`、`MPL-2.0` 等），明确拒绝 GPL / AGPL / LGPL / SSPL 混入二进制发行，可运行 `cargo deny check licenses` 校验。
 - `vendor/fumi` 来自开源项目 fumi（MIT OR Apache-2.0，版权人 kent-tokyo，固定提交与本地修改见 `vendor/fumi/PROVENANCE.md`），完整保留其 `LICENSE-MIT` 与 `LICENSE-APACHE`；`ebook-rs`（MIT，仅非 DRM KFX 解析）、`pulldown-cmark`（MIT，Markdown 解析）、`tauri` / `tauri-plugin-*` / `wry`（Apache-2.0 OR MIT）、`pdfium-render`（MIT OR Apache-2.0）等遵循各自开源协议。

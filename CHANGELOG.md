@@ -18,7 +18,7 @@
 - **测试**：`markdown.rs` 内置 8 个单元测试（front matter、GFM 渲染、全级别目录、多 H1 分章、XSS 清洗、本地图片嵌入去重与缺失回退、空正文兜底等），新增 `src-tauri/tests/markdown_formats.rs` 端到端集成测试（probe → 转换内部 EPUB → 章节清洗 → 嵌入图片经资源读取链验证）。
 
 ### 二、开源许可合规补齐
-- **许可证文本落地**：根目录新增 `LICENSE-MIT`（`Copyright (c) 2026 terrytuqiang`）、`LICENSE-APACHE` 与供安装器展示的合并版 `LICENSE`；`package.json` / `package-lock.json` 补充 `"license": "MIT OR Apache-2.0"`；`tauri.conf.json` 配置 `bundle.licenseFile`、`bundle.copyright`，GitHub 可自动识别 MIT OR Apache-2.0 双许可。
+- **许可证文本落地**：根目录新增 `LICENSE-MIT`（`Copyright (c) 2026 terrytuqiang`）、`LICENSE-APACHE` （标准 Rust 双许可文件布局）；`package.json` / `package-lock.json` 补充 `"license": "MIT OR Apache-2.0"`；`tauri.conf.json` 配置 `bundle.licenseFile` 指向 `LICENSE-MIT`、`bundle.copyright`，GitHub 可自动识别 MIT OR Apache-2.0 双许可。
 - **第三方声明随包与软件内查看**：新增 `scripts/generate_third_party_notices.py`（生成时显式使用 UTF-8 字节解码，避免中文 Windows 默认 GBK 导致 `cargo metadata` 解析失败），生成 `THIRD_PARTY_LICENSES.txt`；该文件通过 `bundle.resources` 进入 NSIS 安装目录与 macOS `.app` 资源目录，并通过内嵌字符串命令 `get_license_notices` 在软件内「关于与开源许可」弹窗中离线展示（设置弹窗底部与阅读器更多菜单均提供入口）。
 - **依赖许可护栏**：新增 `deny.toml`（cargo-deny 许可白名单，拒绝 GPL/AGPL/LGPL/SSPL，显式允许 `Unicode-3.0` 与弱传染 `MPL-2.0` 并记录原因）。
 - **外部程序边界保持**：继续不捆绑、不链接 Calibre 与 MuPDF，仅作为独立外部程序调用用户自装的 `ebook-convert`；PDFium 的 `pdfium-LICENSE.txt` 与 `pdfium-licenses/` 完整保留随包分发。
