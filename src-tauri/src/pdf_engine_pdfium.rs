@@ -11,7 +11,17 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
-const CACHE_CAPACITY: usize = 48;
+const DEFAULT_CACHE_MAX_BYTES: usize = 128 * 1024 * 1024;
+const DEFAULT_CACHE_MAX_ITEMS: usize = 128;
+const MAX_PREFETCH_QUEUE: usize = 32;
+
+fn default_cache_budget_bytes() -> usize {
+    std::env::var("RB_PDF_CACHE_MB")
+        .ok()
+        .and_then(|v| v.trim().parse::<u64>().ok())
+        .map(|mb| mb.clamp(32, 1024) as usize * 1024 * 1024)
+        .unwrap_or(DEFAULT_CACHE_MAX_BYTES)
+}
 const MAX_OUTLINE_DEPTH: usize = 16;
 const MAX_OUTLINE_NODES: usize = 5000;
 const LOCKED_MESSAGE: &str = "[LOCKED]该 PDF 受密码保护，需要正确的打开密码";
@@ -62,13 +72,23 @@ type PrefetchItem = (String, usize, u32);
 
 struct LruCache {
     entries: HashMap<CacheKey, (Arc<Vec<u8>>, u64)>,
+    total_bytes: usize,
+    max_bytes: usize,
+    max_items: usize,
     tick: u64,
 }
 
 impl LruCache {
     fn new() -> Self {
+        Self::with_limits(default_cache_budget_bytes(), DEFAULT_CACHE_MAX_ITEMS)
+    }
+
+    fn with_limits(max_bytes: usize, max_items: usize) -> Self {
         Self {
             entries: HashMap::new(),
+            total_bytes: 0,
+            max_bytes: max_bytes.max(1),
+            max_items: max_items.max(1),
             tick: 0,
         }
     }
@@ -82,26 +102,58 @@ impl LruCache {
         let tick = self.next_tick();
         self.entries.get_mut(key).map(|entry| {
             entry.1 = tick;
-            entry.0.clone()
+            Arc::clone(&entry.0)
         })
     }
 
+    fn contains_key(&self, key: &CacheKey) -> bool {
+        self.entries.contains_key(key)
+    }
+
     fn put(&mut self, key: CacheKey, data: Vec<u8>) {
-        if self.entries.len() >= CACHE_CAPACITY && !self.entries.contains_key(&key) {
-            if let Some(oldest) = self
+        self.put_arc(key, Arc::new(data));
+    }
+
+    fn put_arc(&mut self, key: CacheKey, data: Arc<Vec<u8>>) {
+        if let Some(old) = self.entries.remove(&key) {
+            self.total_bytes = self.total_bytes.saturating_sub(old.0.len());
+        }
+        let tick = self.next_tick();
+        self.total_bytes += data.len();
+        self.entries.insert(key, (data, tick));
+        self.evict_to_budget();
+    }
+
+    /// Evict least-recently-used pages until both byte budget and entry cap are met.
+    /// Keeps at least the newest page so a single oversized page never empties the cache.
+    fn evict_to_budget(&mut self) {
+        while self.entries.len() > 1
+            && (self.total_bytes > self.max_bytes || self.entries.len() > self.max_items)
+        {
+            let oldest_key = self
                 .entries
                 .iter()
                 .min_by_key(|(_, value)| value.1)
-                .map(|(k, _)| k.clone())
-            {
-                self.entries.remove(&oldest);
+                .map(|(k, _)| k.clone());
+            match oldest_key {
+                Some(k) => {
+                    if let Some((buf, _)) = self.entries.remove(&k) {
+                        self.total_bytes = self.total_bytes.saturating_sub(buf.len());
+                    }
+                }
+                None => break,
             }
         }
-        let tick = self.next_tick();
-        self.entries.insert(key, (Arc::new(data), tick));
     }
 
     fn remove_session(&mut self, session_id: &str) {
+        let removed_bytes: usize = self
+            .entries
+            .iter()
+            .filter(|(k, _)| k.0 == session_id)
+            .map(|(_, v)| v.0.len())
+            .sum();
+        self.total_bytes = self.total_bytes.saturating_sub(removed_bytes);
         self.entries.retain(|key, _| key.0 != session_id);
     }
 }
@@ -474,8 +526,9 @@ fn handle_job(
             } else {
                 match docs.get(&session_id) {
                     Some(doc) => render_page_bytes(doc, page, width, tag).map(|bytes| {
-                        cache.lock().put(key, bytes.clone());
-                        bytes
+                        let shared = Arc::new(bytes);
+                        cache.lock().put_arc(key, shared.clone());
+                        shared.as_ref().clone()
                     }),
                     None => Err("PDF 文档未打开".to_string()),
                 }
@@ -483,17 +536,29 @@ fn handle_job(
             let _ = reply.send(res);
         }
         Job::Prefetch {
-            session_id,
-            pages,
-            width,
-        } => {
-            for page in pages {
-                if prefetch_q.len() >= 512 {
-                    break;
+                session_id,
+                pages,
+                width,
+            } => {
+                let width_px = norm_width(width);
+                for page in pages {
+                    if prefetch_q.len() >= MAX_PREFETCH_QUEUE {
+                        break;
+                    }
+                    let key: CacheKey = (session_id.clone(), page, width_px, TAG_DEFAULT);
+                    if cache.lock().contains_key(&key) {
+                        continue;
+                    }
+                    if prefetch_q
+                        .iter()
+                        .any(|(s, p, w)| s == &session_id && *p == page && *w == width_px)
+                    {
+                        continue;
+                    }
+                    prefetch_q.push_back((session_id.clone(), page, width_px));
                 }
-                prefetch_q.push_back((session_id.clone(), page, width));
             }
-        }
+
         Job::PageInfo {
             session_id,
             page,
@@ -1232,5 +1297,63 @@ mod tests {
         let hits = mgr.search("e2", "SecretDocument", 10, false).expect("search encrypted content");
         assert!(!hits.is_empty(), "search inside decrypted PDF should find text");
         mgr.close_document("e2");
+    }
+}
+
+#[cfg(test)]
+mod cache_budget_tests {
+    use super::*;
+    fn key(s: &str, page: usize) -> CacheKey { (s.to_string(), page, 800, TAG_DEFAULT) }
+
+    #[test]
+    fn byte_budget_evicts_oldest_first_and_tracks_total_bytes() {
+        let mut c = LruCache::with_limits(1000, 100);
+        for i in 0..3 { c.put(key("s1", i), vec![i as u8; 300]); }
+        assert_eq!(c.total_bytes, 900);
+        c.put(key("s1", 3), vec![9u8; 300]);
+        assert_eq!(c.total_bytes, 900);
+        assert_eq!(c.entries.len(), 3);
+        assert!(c.get(&key("s1", 0)).is_none());
+        assert!(c.get(&key("s1", 3)).is_some());
+    }
+
+    #[test]
+    fn replacing_key_does_not_double_count_bytes() {
+        let mut c = LruCache::with_limits(1000, 10);
+        c.put(key("s1", 0), vec![1u8; 400]);
+        c.put(key("s1", 0), vec![2u8; 600]);
+        assert_eq!(c.total_bytes, 600);
+        assert_eq!(c.entries.len(), 1);
+    }
+
+    #[test]
+    fn lru_recency_protects_recently_accessed_page() {
+        let mut c = LruCache::with_limits(1000, 10);
+        c.put(key("s1", 0), vec![1u8; 400]);
+        c.put(key("s1", 1), vec![2u8; 400]);
+        let _ = c.get(&key("s1", 0));
+        c.put(key("s1", 2), vec![3u8; 400]);
+        assert!(c.get(&key("s1", 0)).is_some());
+        assert!(c.get(&key("s1", 1)).is_none());
+        assert!(c.total_bytes <= 1000);
+    }
+
+    #[test]
+    fn remove_session_reclaims_only_its_bytes() {
+        let mut c = LruCache::with_limits(5000, 50);
+        c.put(key("s1", 0), vec![1u8; 500]);
+        c.put(key("s2", 0), vec![2u8; 700]);
+        c.put(key("s1", 1), vec![3u8; 300]);
+        c.remove_session("s1");
+        assert_eq!(c.total_bytes, 700);
+        assert_eq!(c.entries.len(), 1);
+    }
+
+    #[test]
+    fn oversized_single_page_stays_resident_without_infinite_loop() {
+        let mut c = LruCache::with_limits(100, 10);
+        c.put(key("s1", 0), vec![7u8; 500]);
+        assert_eq!(c.total_bytes, 500);
+        assert_eq!(c.get(&key("s1", 0)).map(|b| b.len()), Some(500));
     }
 }

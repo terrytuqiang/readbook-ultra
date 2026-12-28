@@ -1099,6 +1099,10 @@ pub async fn window_action(app: AppHandle, action: String) -> Result<serde_json:
         .ok_or_else(|| "找不到主窗口".to_string())?;
     match action.as_str() {
         "query" => {}
+        "show" => {
+            win.show().map_err(|e| e.to_string())?;
+            let _ = win.unminimize();
+        }
         "minimize" => win.minimize().map_err(|e| e.to_string())?,
         "unminimize" => win.unminimize().map_err(|e| e.to_string())?,
         "maximize" => win.maximize().map_err(|e| e.to_string())?,
@@ -1120,6 +1124,7 @@ pub async fn window_action(app: AppHandle, action: String) -> Result<serde_json:
         "maximized": win.is_maximized().unwrap_or(false),
         "minimized": win.is_minimized().unwrap_or(false),
         "fullscreen": win.is_fullscreen().unwrap_or(false),
+        "visible": win.is_visible().unwrap_or(true),
     }))
 }
 
@@ -1146,15 +1151,43 @@ pub async fn app_start_info(state: State<'_, Arc<AppState>>) -> Result<serde_jso
     }))
 }
 
+const FALLBACK_THIRD_PARTY_NOTE: &str = "THIRD_PARTY_LICENSES.txt (full third-party license texts) is distributed alongside the executable in its install directory and in source releases. It could not be read from disk in this environment, so this fallback shows the project MIT license text below. Full online copy: https://github.com/terrytuqiang/readbook-ultra/blob/main/THIRD_PARTY_LICENSES.txt";
+
+/// Reads UTF-8 text from the first readable candidate path, else returns `fallback`.
+/// File-based at runtime so the 1 MB+ notices text is not embedded into the exe.
+pub fn read_text_from_candidates(candidates: &[std::path::PathBuf], fallback: &str) -> String {
+    for p in candidates {
+        if let Ok(text) = std::fs::read_to_string(p) {
+            if !text.trim().is_empty() {
+                return text;
+            }
+        }
+    }
+    fallback.to_string()
+}
+
 #[tauri::command]
-pub fn get_license_notices() -> serde_json::Value {
+pub fn get_license_notices(app: AppHandle) -> serde_json::Value {
+    let mut candidates: Vec<std::path::PathBuf> = Vec::new();
+    if let Ok(rd) = app.path().resource_dir() {
+        candidates.push(rd.join("THIRD_PARTY_LICENSES.txt"));
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            candidates.push(dir.join("THIRD_PARTY_LICENSES.txt"));
+            candidates.push(dir.join("resources").join("THIRD_PARTY_LICENSES.txt"));
+        }
+    }
+    candidates.push(std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../THIRD_PARTY_LICENSES.txt")));
+    let fallback = format!("{}\n\n{}", FALLBACK_THIRD_PARTY_NOTE, include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../LICENSE-MIT")));
+    let third_party = read_text_from_candidates(&candidates, &fallback);
     serde_json::json!({
         "version": env!("CARGO_PKG_VERSION"),
         "license": "MIT OR Apache-2.0",
         "copyright": "Copyright (c) 2026 terrytuqiang",
         "mitLicense": include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../LICENSE-MIT")),
         "apacheLicense": include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../LICENSE-APACHE")),
-        "thirdParty": include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../THIRD_PARTY_LICENSES.txt")),
+        "thirdParty": third_party,
     })
 }
 
@@ -1650,5 +1683,23 @@ pub fn list_system_fonts() -> Result<Vec<String>, String> {
     #[cfg(not(any(target_os = "macos", windows)))]
     {
         Ok(Vec::new())
+    }
+}
+
+#[cfg(test)]
+mod license_file_tests {
+    use super::read_text_from_candidates;
+
+    #[test]
+    fn license_notices_candidate_reader_reads_file_or_falls_back() {
+        let d = tempfile::tempdir().unwrap();
+        let missing = d.path().join("missing.txt");
+        let present = d.path().join("THIRD_PARTY_LICENSES.txt");
+        std::fs::write(&present, b"FULL THIRD PARTY TEXT FROM DISK").unwrap();
+        let fallback = "FALLBACK SMALL";
+        assert_eq!(read_text_from_candidates(&[missing.clone(), present.clone()], fallback), "FULL THIRD PARTY TEXT FROM DISK");
+        assert_eq!(read_text_from_candidates(&[missing], fallback), fallback);
+        std::fs::write(&present, b"   ").unwrap();
+        assert_eq!(read_text_from_candidates(&[present], fallback), fallback);
     }
 }

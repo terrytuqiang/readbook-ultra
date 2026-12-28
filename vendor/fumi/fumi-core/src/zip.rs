@@ -623,6 +623,92 @@ pub fn write_stored<N: AsRef<str>, B: AsRef<[u8]>>(files: &[(N, B)]) -> Option<V
     Some(out)
 }
 
+/// Builds an EPUB-compliant ZIP: `mimetype` is stored (method 0), text entries are
+/// deflated (method 8) when that saves space, and already-compressed assets (images)
+/// stay stored if deflate would not make them smaller.
+/// Returns `None` if the archive would exceed classic (non-ZIP64) ZIP limits.
+pub fn write_epub_entries<N: AsRef<str>, B: AsRef<[u8]>>(files: &[(N, B)]) -> Option<Vec<u8>> {
+    if files.len() > u16::MAX as usize {
+        return None;
+    }
+    struct EncEntry {
+        name: String,
+        method: u16,
+        crc: u32,
+        comp_size: u32,
+        uncomp_size: u32,
+        body: Vec<u8>,
+    }
+    let mut entries = Vec::with_capacity(files.len());
+    let mut body_total: u64 = 0;
+    for (name, raw) in files {
+        let name_s = name.as_ref();
+        let data: &[u8] = raw.as_ref();
+        if data.len() > u32::MAX as usize {
+            return None;
+        }
+        let (method, body) = if name_s == "mimetype" || data.is_empty() {
+            (0u16, data.to_vec())
+        } else {
+            let compressed = miniz_oxide::deflate::compress_to_vec(data, 6);
+            if compressed.len() < data.len() {
+                (8u16, compressed)
+            } else {
+                (0u16, data.to_vec())
+            }
+        };
+        body_total += body.len() as u64 + 128 + name_s.len() as u64;
+        entries.push(EncEntry {
+            name: name_s.to_string(),
+            method,
+            crc: crc32(data),
+            comp_size: body.len() as u32,
+            uncomp_size: data.len() as u32,
+            body,
+        });
+    }
+    if body_total + (entries.len() as u64) * 46 > u32::MAX as u64 {
+        return None;
+    }
+    let mut out = Vec::with_capacity(body_total as usize);
+    let mut central: Vec<u8> = Vec::with_capacity(entries.len() * 46 + 1024);
+    for e in &entries {
+        let offset = out.len() as u32;
+        let name_len = (e.name.len() as u16).to_le_bytes();
+        let fields = |buf: &mut Vec<u8>| {
+            buf.extend_from_slice(&20u16.to_le_bytes()); // version needed
+            buf.extend_from_slice(&0u16.to_le_bytes()); // flags
+            buf.extend_from_slice(&e.method.to_le_bytes());
+            buf.extend_from_slice(&[0; 4]); // time/date
+            buf.extend_from_slice(&e.crc.to_le_bytes());
+            buf.extend_from_slice(&e.comp_size.to_le_bytes());
+            buf.extend_from_slice(&e.uncomp_size.to_le_bytes());
+            buf.extend_from_slice(&name_len);
+            buf.extend_from_slice(&[0; 2]); // extra
+        };
+        out.extend_from_slice(b"PK\x03\x04");
+        fields(&mut out);
+        out.extend_from_slice(e.name.as_bytes());
+        out.extend_from_slice(&e.body);
+        central.extend_from_slice(b"PK\x01\x02");
+        central.extend_from_slice(&20u16.to_le_bytes()); // made by
+        fields(&mut central);
+        central.extend_from_slice(&[0; 10]); // comment, disk, attrs
+        central.extend_from_slice(&offset.to_le_bytes());
+        central.extend_from_slice(e.name.as_bytes());
+    }
+    let cd_offset = out.len() as u32;
+    out.extend_from_slice(&central);
+    out.extend_from_slice(b"PK\x05\x06");
+    out.extend_from_slice(&[0; 4]);
+    out.extend_from_slice(&(entries.len() as u16).to_le_bytes());
+    out.extend_from_slice(&(entries.len() as u16).to_le_bytes());
+    out.extend_from_slice(&(central.len() as u32).to_le_bytes());
+    out.extend_from_slice(&cd_offset.to_le_bytes());
+    out.extend_from_slice(&[0; 2]);
+    Some(out)
+}
+
 /// Test helper: builds a ZIP archive in memory.
 #[doc(hidden)]
 pub mod testing {

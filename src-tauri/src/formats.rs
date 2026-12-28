@@ -995,6 +995,62 @@ pub fn convert_with_calibre_to_path(
     Ok(out_str)
 }
 
+pub const CONVERTED_CACHE_DEFAULT_MAX_BYTES: u64 = 512 * 1024 * 1024;
+
+/// Effective converted-EPUB cache cap in bytes (overridable via `RB_CONVERT_CACHE_MB`).
+pub fn converted_cache_max_bytes() -> u64 {
+    std::env::var("RB_CONVERT_CACHE_MB")
+        .ok()
+        .and_then(|v| v.trim().parse::<u64>().ok())
+        .map(|mb| mb.clamp(32, 8192) * 1024 * 1024)
+        .unwrap_or(CONVERTED_CACHE_DEFAULT_MAX_BYTES)
+}
+
+fn touch_cache_mtime(path: &Path) {
+    if let Ok(f) = std::fs::OpenOptions::new().write(true).open(path) {
+        let _ = f.set_times(std::fs::FileTimes::new().set_modified(std::time::SystemTime::now()));
+    }
+}
+
+/// Bounds the converted EPUB cache directory to `max_bytes`, evicting least-recently used
+/// cache files first. Only `conv2-*.epub` / `conv3-*.epub` files are ever removed; also
+/// cleans legacy uncompressed `conv2-*` caches. Returns bytes freed.
+pub fn prune_converted_cache(converted_dir: &Path, max_bytes: u64) -> u64 {
+    let Ok(rd) = std::fs::read_dir(converted_dir) else {
+        return 0;
+    };
+    let mut items: Vec<(PathBuf, u64, std::time::SystemTime)> = Vec::new();
+    for entry in rd.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if !(name.starts_with("conv2-") || name.starts_with("conv3-")) || !name.ends_with(".epub") {
+            continue;
+        }
+        let Ok(ft) = entry.file_type() else { continue; };
+        if !ft.is_file() {
+            continue;
+        }
+        let Ok(meta) = entry.metadata() else { continue; };
+        let mtime = meta.modified().unwrap_or(std::time::UNIX_EPOCH);
+        items.push((entry.path(), meta.len(), mtime));
+    }
+    let mut total: u64 = items.iter().map(|x| x.1).sum();
+    if total <= max_bytes {
+        return 0;
+    }
+    items.sort_by_key(|x| x.2);
+    let mut freed = 0u64;
+    for (p, len, _) in items {
+        if total <= max_bytes {
+            break;
+        }
+        if std::fs::remove_file(&p).is_ok() {
+            total = total.saturating_sub(len);
+            freed += len;
+        }
+    }
+    freed
+}
+
 fn write_cached_epub(cache_dir: &Path, fingerprint: &str, bytes: &[u8]) -> Result<PathBuf, String> {
     let dir = cache_dir.join("converted");
     std::fs::create_dir_all(&dir).map_err(|e| format!("无法创建缓存目录：{}", e))?;
@@ -1012,6 +1068,7 @@ fn write_cached_epub(cache_dir: &Path, fingerprint: &str, bytes: &[u8]) -> Resul
         let _ = std::fs::remove_file(&tmp_path);
         format!("保存转换缓存失败：{}", e)
     })?;
+    let _ = prune_converted_cache(&dir, converted_cache_max_bytes());
     Ok(final_path)
 }
 
@@ -1039,13 +1096,14 @@ pub fn open_reflow_backing(
             convert_ms: 0.0,
         });
     }
-    let fingerprint = format!("conv2-{}", file_fingerprint(path));
+    let fingerprint = format!("conv3-{}", file_fingerprint(path));
     let cached_path = cache_dir
         .join("converted")
         .join(format!("{}.epub", fingerprint));
     if cached_path.is_file() {
         if let Ok(backing) = backing_from_file(&cached_path) {
             if ZipArchive::new(backing.clone()).is_ok() {
+                touch_cache_mtime(&cached_path);
                 return Ok(BuiltReflow {
                     backing,
                     from_cache: true,
@@ -1453,5 +1511,46 @@ pub fn page_progression_rtl(epub_rtl: bool) -> PageProgression {
         PageProgression::Rtl
     } else {
         PageProgression::Ltr
+    }
+}
+
+#[cfg(test)]
+mod converted_cache_tests {
+    use super::*;
+    use std::fs::FileTimes;
+    use std::time::{Duration, SystemTime};
+
+    fn write_aged(dir: &Path, name: &str, len: usize, age_secs: u64) {
+        let p = dir.join(name);
+        std::fs::write(&p, vec![0u8; len]).unwrap();
+        let t = SystemTime::now() - Duration::from_secs(age_secs);
+        let f = std::fs::OpenOptions::new().write(true).open(&p).unwrap();
+        f.set_times(FileTimes::new().set_modified(t)).unwrap();
+    }
+
+    #[test]
+    fn prune_evicts_oldest_cache_files_and_ignores_unrelated_files() {
+        let d = tempfile::tempdir().unwrap();
+        write_aged(d.path(), "conv2-old.epub", 300, 300);
+        write_aged(d.path(), "conv3-mid.epub", 300, 200);
+        write_aged(d.path(), "conv3-new.epub", 300, 10);
+        std::fs::write(d.path().join("notes.txt"), b"keep me").unwrap();
+        std::fs::write(d.path().join("conv3-partial.tmp-123"), b"temp").unwrap();
+        let freed = prune_converted_cache(d.path(), 600);
+        assert_eq!(freed, 300);
+        assert!(!d.path().join("conv2-old.epub").exists(), "oldest evicted");
+        assert!(d.path().join("conv3-mid.epub").exists());
+        assert!(d.path().join("conv3-new.epub").exists());
+        assert!(d.path().join("notes.txt").exists());
+        assert!(d.path().join("conv3-partial.tmp-123").exists());
+    }
+
+    #[test]
+    fn prune_noop_when_under_budget_or_dir_missing() {
+        let d = tempfile::tempdir().unwrap();
+        write_aged(d.path(), "conv3-a.epub", 100, 10);
+        assert_eq!(prune_converted_cache(d.path(), 500), 0);
+        assert_eq!(prune_converted_cache(&d.path().join("missing-subdir"), 10), 0);
+        assert!(d.path().join("conv3-a.epub").exists());
     }
 }

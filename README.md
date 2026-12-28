@@ -210,3 +210,14 @@ Windows 端安装后（NSIS 按当前用户安装，默认目录 `%LOCALAPPDATA%
 - `vendor/fumi` 来自开源项目 fumi（MIT OR Apache-2.0，版权人 kent-tokyo，固定提交与本地修改见 `vendor/fumi/PROVENANCE.md`），完整保留其 `LICENSE-MIT` 与 `LICENSE-APACHE`；`ebook-rs`（MIT，仅非 DRM KFX 解析）、`pulldown-cmark`（MIT，Markdown 解析）、`tauri` / `tauri-plugin-*` / `wry`（Apache-2.0 OR MIT）、`pdfium-render`（MIT OR Apache-2.0）等遵循各自开源协议。
 - PDF 引擎：Windows 安装包随附 `pdfium.dll`（来自 `bblanchon/pdfium-binaries`，PDFium 为 BSD-3-Clause 体系）以及完整的 `pdfium-LICENSE.txt` 和 `pdfium-licenses/` 第三方许可目录；macOS 使用系统自带 PDFKit。macOS 的 WKWebView、`textutil` 同样为系统自带框架与工具。
 - **外部程序边界与 DRM 声明**：Calibre（GPL-3.0，`ebook-convert`）和 LibreOffice（MPL-2.0）**从不被打包或静态链接进本软件**，仅在用户自行安装时作为独立外部命令行程序调用。本软件绝不破解、绕过或移除任何电子书 DRM。
+
+
+## 性能与资源占用设计（v1.0.4 优化）
+
+- **轻量内核与体积**：主程序与 PDFium 独立发行，安装后约 27 MB，不捆绑 Chromium；运行时主 Rust 进程私有内存仅约 7–10 MB（界面内存底数主要来自系统 WebView2）。
+- **内部转换 EPUB 压缩存储**：TXT / Markdown / MOBI / DOCX 等转换缓存 EPUB 按 EPUB 规范将 `mimetype` 不压缩存储、其余正文条目 deflate 压缩（已压缩图片不重复压缩），相比旧版未压缩缓存体积大幅缩小，读取仍可 mmap 直接映射。
+- **有上限的转换缓存**：转换缓存目录默认总容量上限 **512 MiB**（环境变量 `RB_CONVERT_CACHE_MB` 可调，单位 MB），超出按最近最少使用淘汰，并自动清理旧版 `conv2-*` 缓存；只删 `conv2-*.epub` / `conv3-*.epub` 缓存文件，绝不动其他文件。
+- **PDF 位图按字节预算缓存**：PDFium 渲染位图缓存不再按固定页数上限无限堆大图，默认按 **128 MiB 字节预算**（环境变量 `RB_PDF_CACHE_MB` 可调，32–1024 MiB）LRU 淘汰，预取队列上限 32 页并去重、跳过已缓存页，内部共享缓冲避免重复分配。
+- **更顺滑的冷启动**：窗口初始隐藏，首屏数据就绪并绘制完成后再一次性显示（避免弹出空壳等数秒）；首屏设置与外部打开路径并行请求，双击 `.md` / `.epub` 等文件冷启动时优先进阅读器；保留 4 秒兜底显示避免极端异常下窗口不弹出。
+- **许可文本随包读取**：`THIRD_PARTY_LICENSES.txt` 随安装包放在可执行文件旁，软件内查看时按需从磁盘读取，不再把 1 MB 以上全文编进 exe。
+

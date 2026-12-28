@@ -883,11 +883,24 @@
   }
 
   let initPromise = null;
+  async function showMainWindow() {
+    try { await api('window_action', { action: 'show' }); } catch (_) {}
+  }
+  function smallPaintDelay(ms) {
+    return new Promise((resolve) => setTimeout(resolve, ms || 24));
+  }
   async function init() {
     bindEvents();
     bindDragDrop();
+    listen('open-paths', (pl) => {
+      const paths = Array.isArray(pl) ? pl : (pl && pl.paths) || [];
+      handleExternalPaths(paths);
+    });
+    // Fetch settings and external-open startup paths concurrently.
+    const settingsPromise = api('get_settings', {}).then((v) => v, () => null);
+    const startInfoPromise = api('app_start_info', {}).then((v) => v, () => null);
     try {
-      const saved = await api('get_settings', {});
+      const saved = await settingsPromise;
       app.settings = Object.assign({}, DEFAULTS, saved || {});
     } catch (_) {
       app.settings = Object.assign({}, DEFAULTS);
@@ -898,28 +911,37 @@
     if (sortSel) {
       const exists = Array.from(sortSel.options).some((o) => o.value === state.sort);
       sortSel.value = exists ? state.sort : 'recent';
-      state.sort = sortSel.value;
     }
     try { if (window.RBTheme) window.RBTheme.applyChrome(app.settings); } catch (_) {}
-
-    listen('open-paths', (pl) => {
-      const paths = Array.isArray(pl) ? pl : (pl && pl.paths) || [];
-      handleExternalPaths(paths);
-    });
     if (window.RBApi && window.RBApi.onWindowResize) {
       try { window.RBApi.onWindowResize(() => {}); } catch (_) {}
     }
-    await app.refreshBooks();
-    await refreshBookmarks();
-    renderSidebar();
-    readyResolve(app);
-    try {
-      const start = await api('app_start_info', {});
-      if (window.RBApi && window.RBApi.confirmPlatform) { try { window.RBApi.confirmPlatform(start); } catch (_) {} }
-      if (start && Array.isArray(start.openPaths) && start.openPaths.length) {
-        setTimeout(() => handleExternalPaths(start.openPaths), 80);
-      }
-    } catch (_) {}
+    try { renderSidebar(); } catch (_) {}
+
+    const start = await startInfoPromise;
+    if (start && window.RBApi && window.RBApi.confirmPlatform) {
+      try { window.RBApi.confirmPlatform(start); } catch (_) {}
+    }
+    const openPaths = start && Array.isArray(start.openPaths) ? start.openPaths.filter(Boolean) : [];
+    if (openPaths.length) {
+      // External / CLI file open: show real app chrome right away while opening reader directly.
+      // Note: rAF does NOT fire while window is hidden, so never gate window.show() on rAF.
+      const booksPromise = app.refreshBooks().catch(() => {});
+      await smallPaintDelay(20);
+      await showMainWindow();
+      await handleExternalPaths(openPaths).catch(() => {});
+      await booksPromise;
+      try { renderSidebar(); } catch (_) {}
+      if (!state.inReader) { try { renderLibrary(); } catch (_) {} }
+      readyResolve(app);
+    } else {
+      await app.refreshBooks().catch(() => {});
+      try { renderSidebar(); } catch (_) {}
+      try { renderLibrary(); } catch (_) {}
+      readyResolve(app);
+      await smallPaintDelay(20);
+      await showMainWindow();
+    }
     return app;
   }
 
@@ -929,6 +951,7 @@
       initPromise = init().catch((err) => {
         try { window.RBApi && window.RBApi.invoke && window.RBApi.invoke('frontend_log', { level: 'error', message: 'library init: ' + (err && err.stack || err) }); } catch (_) {}
         readyResolve(app);
+        showMainWindow();
       });
     }
   });

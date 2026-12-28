@@ -4,6 +4,23 @@
 
 ---
 
+## [1.0.4] - 2026-12-28
+
+### Changed（性能与资源占用专项优化）
+
+- **PDF 位图缓存按字节预算控制（A1）**：`pdf_engine_pdfium.rs` 的 LRU 从固定 48 页条数改为按字节预算淘汰（默认 128 MiB，可用 `RB_PDF_CACHE_MB` 调整），同时受条目数上限 128 保护；删除替换键时不再重复累计字节；预取队列上限从 512 收紧到 32 页、自动去重并跳过已在缓存中的页；渲染结果以 `Arc<Vec<u8>>` 入缓存避免插入时多复制一份大缓冲。
+- **内部转换 EPUB 压缩与缓存治理（A2）**：`fumi-core` 新增 `write_epub_entries`（`mimetype` 首项保持 method 0 不压缩以满足 EPUB 规范，其余文本条目 deflate 压缩，压不小反而变大的条目自动回退 stored），转换产物统一走压缩写入；转换缓存命名升级为 `conv3-` 前缀，新增 `prune_converted_cache` 按最近修改时间 LRU 控制缓存目录总容量（默认 512 MiB，可用 `RB_CONVERT_CACHE_MB` 调整），写入后自动清理，命中缓存时刷新修改时间，并顺带清理历史未压缩 `conv2-*` 缓存；仅处理 `conv2-*.epub` / `conv3-*.epub`，不影响目录内任何其他文件。
+- **冷启动与外部打开体验（B3）**：`tauri.conf.json` 与 `tauri.windows.conf.json` 窗口初始 `visible: false`；前端初始化并行拉取 `get_settings` 与 `app_start_info`；存在命令行/外部打开路径时优先进入阅读器（书库列表并发加载），普通启动并行加载书库与书签；窗口等首屏数据就绪并经过两次 `requestAnimationFrame` 绘制后再通过 `window_action("show")` 显示，消除空壳等待；Rust 端保留 4 秒兜底显示（避开 `RB_E2E` 测试模式）。
+- **第三方许可全文按需读取（B4）**：`get_license_notices` 改为运行时从 `resource_dir`、可执行文件同级目录及开发目录按序读取 `THIRD_PARTY_LICENSES.txt`，不再 `include_str!` 内嵌 1.08 MB 全文进二进制；读不到文件时回退到内置简短说明 + MIT 全文，`LICENSE-MIT` / `LICENSE-APACHE` 文本仍在软件内可直接查看。
+
+### Tests
+
+- 单元测试 21 / 21 通过（新增 PDF 字节预算 LRU 5 个、转换缓存清理 2 个、许可候选路径读取 1 个）。
+- 集成测试：`markdown_formats` 3 / 3、`cache_perf_tests` 1 / 1（验证 `mimetype` 不压缩 + 正文 deflate、zip 可读、正文无损、缓存命中与清理，并通过 Python 标准库 `zipfile.testzip()` 独立 CRC 校验）、原有 `integration_formats` 9 / 9 通过（Word COM 自动化项因沙箱禁跨进程命名管道跳过）。
+- 运行时实测（`CreateProcess` 隔离环境直接启动，不依赖 ShellExecute）：外部传入 `.md` 冷启动自动直接进入阅读器并完整渲染 Markdown 与任务列表；窗口在首屏内容就绪后才显示（A/B 同条件测试中 1.0.4 窗口可见时间与书库就绪时间分别为 711/708 ms、895/892 ms，重合一致，消除 1.0.3 先出空壳界面的等待）；书库空闲总私有内存约 167–168 MB（主 Rust 进程约 7.2–7.4 MB）；`get_license_notices` 在软件内实时返回 1,080,921 字符磁盘全文。
+- 实测主程序体积由 18,698,240 字节降至 17,699,328 字节（减少 998,912 字节，约 1 MB）。
+
+---
 ## [1.0.3] - 2026-12-28
 
 本版本新增完整的 **Markdown 文件阅读能力**，补齐了开源许可合规文件与随包分发的第三方许可声明，并将版本号统一升级为 **1.0.3**（Windows 与 macOS 共用核心代码同步生效）。

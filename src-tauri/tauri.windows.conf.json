@@ -13,7 +13,7 @@
         "resizable": true,
         "fullscreen": false,
         "decorations": false,
-        "visible": true,
+        "visible": false,
         "backgroundColor": "#F5F2EC"
       }
     ]

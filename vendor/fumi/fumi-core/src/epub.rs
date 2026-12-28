@@ -1,4 +1,4 @@
-//! Writing an uncompressed EPUB 3, for the converters from other formats.
+//! Writing an EPUB 3 for converters from other formats (stored `mimetype`, compressed content).
 
 use crate::xml::escape;
 
@@ -71,7 +71,7 @@ pub fn write(book: &Epub<'_>) -> Vec<u8> {
     for item in &book.items {
         files.push((format!("{}{}", book.dir, item.href), item.data));
     }
-    crate::zip::write_stored(&files).unwrap_or_default()
+    crate::zip::write_epub_entries(&files).unwrap_or_default()
 }
 
 fn package_document(book: &Epub<'_>) -> String {
