@@ -101,7 +101,7 @@
       const lineHeight = settings.lineHeight != null ? settings.lineHeight : 1.7;
       const fontSize = settings.fontSize != null ? px(settings.fontSize) : '18px';
       const fontWeight = settings.fontWeight != null ? settings.fontWeight : 400;
-      const textAlign = settings.textAlign || 'justify';
+      const textAlign = settings.isMarkdown ? (settings.textAlign === 'justify' ? 'left' : (settings.textAlign || 'left')) : (settings.textAlign || 'justify');
       const fontColor = palette.fg || '#222';
       const linkColor = palette.link || palette.accent || fontColor;
       const padX = layout.padX != null ? layout.padX : (settings.padX != null ? settings.padX : 0);
@@ -154,7 +154,7 @@
       }
       const isBookFont = settings.fontFamily === 'book' && !custom;
       const flowFamily = isBookFont ? 'inherit' : (family || 'inherit');
-      const indent = settings.textIndent ? '2em' : '0';
+      const indent = (settings.textIndent && !settings.isMarkdown) ? '2em' : '0';
       const rules = [
         '.rb-flow { font-size: ' + fontSize + ' !important; line-height: ' + lineHeight + ' !important; letter-spacing: ' + ls + ' !important; font-weight: ' + fontWeight + ' !important; text-align: ' + textAlign + ' !important; color: ' + fontColor + ' !important; }',
         '.rb-flow p { margin: 0 0 ' + para + 'em 0 !important; text-indent: ' + indent + ' !important; }',
@@ -171,6 +171,7 @@
       if (!isBookFont && this.doc.body) this.doc.body.style.fontFamily = flowFamily;
       const ffTargets = '.rb-flow, .rb-flow p, .rb-flow div, .rb-flow span, .rb-flow li, .rb-flow blockquote, .rb-scroll-inner, .rb-scroll-inner p, .rb-scroll-inner div, .rb-scroll-inner span, .rb-scroll-inner li, .rb-scroll-inner blockquote';
       rules.push(ffTargets + ' { font-family: ' + flowFamily + ' !important; }');
+      if (settings.isMarkdown) { rules.push('.rb-flow code, .rb-scroll-inner code { font-family: Consolas, ui-monospace, monospace !important; font-size: .9em; }', '.rb-flow pre code, .rb-scroll-inner pre code { font-size: inherit !important; background: transparent !important; }', '.rb-flow li, .rb-scroll-inner li { margin: .25em 0; text-indent: 0 !important; }'); }
       live.textContent = rules.join('\n');
     }
 

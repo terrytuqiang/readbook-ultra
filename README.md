@@ -6,7 +6,7 @@ ReadBook Ultra 是一款使用 **Rust + Tauri 2** 开发的本地电子书阅读
 
 它针对当前阅读器常见痛点设计：Electron 阅读器捆绑 Chromium 内存动辄上 GB、PDF 阅读器只抽纯文本丢版面、Kindle 格式支持停留在 2009 年的假解析、批注重排后漂移、退出重开丢进度。
 
-> **Windows 10/11 支持**：当前分支 `feat/windows-port` 在最大化复用原有 Rust 内核（EPUB/MOBI/AZW3/TXT/DOCX/KFX 解析、mmap 会话、SQLite、书签批注）和前端 `ui/` 的基础上完成了 Windows 原生移植，支持 NSIS 安装包与桌面快捷方式。完整说明见 [docs/WINDOWS.md](docs/WINDOWS.md)。
+> **Windows 10/11 支持**：自 v1.0.3 起 `main` 与 `feat/windows-port` 均包含完整的 Windows 原生实现（复用 Rust 内核 + WebView2 + PDFium，支持 NSIS 当前用户安装、Markdown 阅读与完整开源许可声明随包分发）。完整说明见 [docs/WINDOWS.md](docs/WINDOWS.md)。
 
 ## 立即打开与安装
 
@@ -80,6 +80,8 @@ Windows 端安装后（NSIS 按当前用户安装，默认目录 `%LOCALAPPDATA%
 ![字体选择楷体后正文立即变楷体（× 关闭按钮 + 面板外点击关闭）](docs/screenshots-windows/03-font-wysiwyg-popover-close.png)
 
 ![PDF 原版面（PDFium 渲染）](docs/screenshots-windows/02-pdf-pdfium-installed.png)
+
+![Markdown 阅读器实拍（行内格式、脚注、任务列表与护眼主题排版）](docs/screenshots-windows/04-markdown-reader.png)
 ## 支持格式与 Kindle / DRM 边界（诚实说明）
 
 | 格式 | 支持程度 | 实现说明与边界 |
@@ -92,7 +94,8 @@ Windows 端安装后（NSIS 按当前用户安装，默认目录 `%LOCALAPPDATA%
 | **DOCX** | 完整支持 | 纯 Rust 解析标题层级目录、粗斜体/上下标、列表、表格、超链接、书签、脚注/尾注、ruby 注音。 |
 | **DOC / ODT / RTF** | 支持 | `.doc` 在 macOS 调用自带 `textutil` 转换；Windows 优先调用本机 Word COM 转为 RTF（未装 Word 时回退 LibreOffice 或 Calibre），再复用与 macOS 相同的纯 Rust RTF→EPUB 解析器；`.odt` / `.rtf` 内置纯 Rust 解析（含中文代码页解码）。 |
 | **Kindle `.kfx`** | 非 DRM 单体尽力支持 | 预检 DRM 标记后，对单体非 DRM CONT KFX 用 MIT 许可的 `ebook-rs` 解析；多文件 `.kfx-zip`、分片目录或复杂转换可在软件内一键调用本机已安装 Calibre 的 `ebook-convert`（若已安装）。 |
-| **FB2 / Markdown / HTML** | 附加支持 | 本地解析转换后统一排版。 |
+| **Markdown**（`.md` / `.markdown`） | 完整支持（v1.0.3 起） | 基于 `pulldown-cmark`（MIT）解析 CommonMark + GFM：H1–H6 多级标题与侧边栏层级目录/锚点跳转、表格、代码块、引用、有序/无序列表、任务列表（☑/☐）、删除线、脚注、YAML front matter（识别 `title` / `author` / `lang`）；本地相对图片自动去重嵌入内部 EPUB 离线显示（支持带空格和百分号编码的路径），远程图片默认不自动加载以防追踪（转为可点击链接）；正文经与 EPUB 相同的 `clean_section_html` 清洗器剥离脚本与危险属性；Markdown 下默认左对齐且不做首行缩进。支持文件关联双击、导入对话框、拖拽导入与「打开文件直接读」。 |
+| **FB2 / HTML** | 附加支持 | 本地解析转换后统一排版。 |
 
 ### 关于 DRM（版权保护）的重要声明
 
@@ -201,6 +204,9 @@ Windows 端安装后（NSIS 按当前用户安装，默认目录 `%LOCALAPPDATA%
 
 ## 许可与版权说明
 
-- 项目代码采用 MIT OR Apache-2.0 双许可。
-- `vendor/fumi` 来自开源项目 fumi（MIT OR Apache-2.0），保留原 LICENSE 文件与来源说明；`ebook-rs`（MIT，仅非 DRM KFX 解析）、`rusqlite`、`image`、`objc2` 等遵循各自开源协议。
-- PDFKit、WKWebView、`textutil` 为 macOS 系统自带框架与工具。
+- **项目自有代码采用 [MIT OR Apache-2.0](LICENSE) 双许可**，使用时可任选其一。仓库根目录提供完整的 `LICENSE-MIT` 与 `LICENSE-APACHE` 文本（版权人 `Copyright (c) 2026 terrytuqiang`），`Cargo.toml` 与 `package.json` 均已声明 `MIT OR Apache-2.0`，安装器也通过 `bundle.licenseFile` 展示完整双许可条款。
+- **第三方组件声明随包分发并在软件内可查**：`THIRD_PARTY_LICENSES.txt` 汇总了运行时 Rust 依赖（含 `Unicode-3.0`、`MPL-2.0` 等）、内嵌 `vendor/fumi` 与 Windows PDFium 全部子组件的版权与许可证文本。它随 Windows NSIS 安装包和 macOS `.app` 资源一起分发，也可在软件内通过「设置 → 关于与开源许可」或阅读器「更多 → 关于与开源许可」直接查看。重新生成：`python3 scripts/generate_third_party_notices.py`。
+- **许可护栏（cargo-deny）**：根目录 `deny.toml` 配置了宽松许可证白名单（含 `MIT`、`Apache-2.0`、`BSD-*`、`ISC`、`Zlib`、`Unicode-3.0`、`MPL-2.0` 等），明确拒绝 GPL / AGPL / LGPL / SSPL 混入二进制发行，可运行 `cargo deny check licenses` 校验。
+- `vendor/fumi` 来自开源项目 fumi（MIT OR Apache-2.0，版权人 kent-tokyo，固定提交与本地修改见 `vendor/fumi/PROVENANCE.md`），完整保留其 `LICENSE-MIT` 与 `LICENSE-APACHE`；`ebook-rs`（MIT，仅非 DRM KFX 解析）、`pulldown-cmark`（MIT，Markdown 解析）、`tauri` / `tauri-plugin-*` / `wry`（Apache-2.0 OR MIT）、`pdfium-render`（MIT OR Apache-2.0）等遵循各自开源协议。
+- PDF 引擎：Windows 安装包随附 `pdfium.dll`（来自 `bblanchon/pdfium-binaries`，PDFium 为 BSD-3-Clause 体系）以及完整的 `pdfium-LICENSE.txt` 和 `pdfium-licenses/` 第三方许可目录；macOS 使用系统自带 PDFKit。macOS 的 WKWebView、`textutil` 同样为系统自带框架与工具。
+- **外部程序边界与 DRM 声明**：Calibre（GPL-3.0，`ebook-convert`）和 LibreOffice（MPL-2.0）**从不被打包或静态链接进本软件**，仅在用户自行安装时作为独立外部命令行程序调用。本软件绝不破解、绕过或移除任何电子书 DRM。

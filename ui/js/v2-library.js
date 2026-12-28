@@ -673,7 +673,33 @@
       el.addEventListener(el.type === 'range' || el.type === 'checkbox' ? 'input' : 'change', handler);
       if (el.type === 'range') el.addEventListener('change', handler);
     });
+    const licSection = document.createElement('div');
+    licSection.className = 'settings-section';
+    licSection.innerHTML = '<h4>关于与开源许可</h4><p class="muted-small">ReadBook Ultra 开源许可：MIT OR Apache-2.0</p><button type="button" class="btn btn-soft btn-block" id="settings-view-licenses">查看开源许可与第三方组件声明</button>';
+    $('settings-body').appendChild(licSection);
+    const licBtn = document.getElementById('settings-view-licenses');
+    if (licBtn) licBtn.addEventListener('click', () => app.showLicenses());
     showModal('settings-modal');
+  };
+
+  app.showLicenses = async function () {
+    app.showInfo('开源许可与第三方组件声明', '<p>正在加载许可信息…</p>', []);
+    let info = null;
+    try { info = await api('get_license_notices', {}); } catch (e) { app.showInfo('开源许可', '<p>读取许可信息失败：' + esc(String(e && e.message || e)) + '</p>', []); return; }
+    const mit = esc(info.mitLicense || '');
+    const apache = esc(info.apacheLicense || '');
+    const third = esc(info.thirdParty || '');
+    const preStyle = "white-space:pre-wrap;word-break:break-word;font-size:11.5px;line-height:1.55;background:rgba(127,127,127,.08);padding:12px;border-radius:8px;max-height:32vh;overflow:auto;margin:6px 0 10px";
+    const html = "<div>" +
+      "<p><strong>ReadBook Ultra v" + esc(info.version || "") + "</strong> · " + esc(info.copyright || "") + "</p>" +
+      "<p>本软件源代码采用 <strong>" + esc(info.license || "MIT OR Apache-2.0") + "</strong> 双许可授权，你可以任选其中一种许可证使用、修改和分发。第三方组件与运行库遵循其各自的许可证（见下方完整声明）。</p>" +
+      "<p style=\"font-size:12.5px;opacity:.85\">说明：Calibre / LibreOffice 等仅在用户已安装时作为独立外部程序调用，不捆绑、不静态链接其 GPL/MPL 代码；本软件不破解、不绕过任何电子书 DRM。</p>" +
+      "<details open><summary style=\"cursor:pointer;font-weight:600;margin:8px 0\">第三方组件许可声明（点击展开/收起）</summary><pre style=\"" + preStyle + "\">" + third + "</pre></details>" +
+      "<details><summary style=\"cursor:pointer;font-weight:600;margin:8px 0\">MIT License（项目双许可之一）</summary><pre style=\"" + preStyle + "\">" + mit + "</pre></details>" +
+      "<details><summary style=\"cursor:pointer;font-weight:600;margin:8px 0\">Apache License 2.0（项目双许可之二）</summary><pre style=\"" + preStyle + "\">" + apache + "</pre></details>" +
+      "</div>";
+    app.showInfo('关于与开源许可', html, []);
+    setTimeout(() => { const wrap = document.querySelector('#info-body'); if (wrap) { wrap.style.maxHeight = '62vh'; wrap.style.overflowY = 'auto'; } }, 0);
   };
 
   app.showShortcuts = function () {

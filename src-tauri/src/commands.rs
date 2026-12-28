@@ -1147,6 +1147,18 @@ pub async fn app_start_info(state: State<'_, Arc<AppState>>) -> Result<serde_jso
 }
 
 #[tauri::command]
+pub fn get_license_notices() -> serde_json::Value {
+    serde_json::json!({
+        "version": env!("CARGO_PKG_VERSION"),
+        "license": "MIT OR Apache-2.0",
+        "copyright": "Copyright (c) 2026 terrytuqiang",
+        "mitLicense": include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../LICENSE-MIT")),
+        "apacheLicense": include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../LICENSE-APACHE")),
+        "thirdParty": include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../THIRD_PARTY_LICENSES.txt")),
+    })
+}
+
+#[tauri::command]
 pub fn frontend_log(state: State<'_, Arc<AppState>>, level: String, message: String) {
     use std::io::Write;
     let trimmed: String = message.chars().take(2000).collect();

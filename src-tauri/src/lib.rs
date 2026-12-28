@@ -2,6 +2,7 @@ mod commands;
 pub mod cover;
 pub mod db;
 pub mod formats;
+pub mod markdown;
 mod protocol;
 pub mod session;
 pub mod util;
@@ -185,7 +186,8 @@ pub fn run() {
             commands::frontend_log,
             commands::e2e_snapshot,
             commands::list_system_fonts,
-            commands::window_action
+            commands::window_action,
+            commands::get_license_notices
         ])
         .setup(|app| {
             let _ = app;

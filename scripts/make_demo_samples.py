@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate deterministic EPUB, DOCX, GBK TXT and multi-page PDF test samples (stdlib only)."""
+"""Generate deterministic EPUB, DOCX, GBK TXT, Markdown and multi-page PDF test samples (stdlib only)."""
 import os, sys, zipfile, zlib, struct
 
 OUT = sys.argv[1] if len(sys.argv) > 1 else "/tmp/rb-ultra-samples"
@@ -151,6 +151,57 @@ txt_content = "编码测试小说标题\n作者：测试者\n\n" + "\n\n".join(
 )
 with open(txt_gb, "wb") as f:
     f.write(txt_content.encode("gb18030"))
+
+# Markdown (.md) with local relative image, GFM tables/task lists/code and two chapters
+md_img_dir = os.path.join(OUT, "md_assets")
+os.makedirs(md_img_dir, exist_ok=True)
+with open(os.path.join(md_img_dir, "sample_illus.png"), "wb") as f:
+    f.write(illus_png)
+md_path = os.path.join(OUT, "Markdown阅读演示.md")
+md_text = chr(10).join([
+    "---",
+    "title: Markdown 阅读演示手册",
+    "author: ReadBook Ultra 样例作者",
+    "lang: zh-CN",
+    "---",
+    "",
+    "# 第一章 基础语法与排版",
+    "",
+    "这是一段 **加粗文字**、*斜体*、~~删除线~~ 与 `行内代码` 的混排测试。支持脚注[^1]与[外部链接](https://example.com)。",
+    "",
+    "[^1]: 这是 Markdown 脚注测试内容。",
+    "",
+    "### 任务清单",
+    "",
+    "- [x] 支持 CommonMark 与 GFM",
+    "- [ ] 拖拽本地图片与引用",
+    "",
+    "### 本地插图（自动内嵌）",
+    "",
+    "![本地演示插图](md_assets/sample_illus.png)",
+    "",
+    "> 本地相对图片会被打包进文档内部离线显示，不依赖外部网络。",
+    "",
+    "```rust",
+    "fn main() {",
+    '    println!("Hello, ReadBook Ultra 1.0.3!");',
+    "}",
+    "```",
+    "",
+    "# 第二章 表格与分章目录",
+    "",
+    "| 格式 | 扩展名 | 说明 |",
+    "| --- | --- | --- |",
+    "| Markdown | .md / .markdown | 原生支持 GFM |",
+    "| 电子书 | .epub | 流式排版 |",
+    "",
+    "## 小节：侧边栏目录跳转",
+    "",
+    "点击左侧目录中的任意标题，应能跳转到对应锚点位置。",
+    "",
+])
+with open(md_path, "w", encoding="utf-8", newline="\n") as f:
+    f.write(md_text)
 
 # Minimal 5-page PDF with Helvetica
 pdf_path = os.path.join(OUT, "ReadBook_Ultra_5pages.pdf")

@@ -1,6 +1,6 @@
 {
   "name": "readbook-ultra",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "private": true,
   "description": "ReadBook Ultra - 极速护眼电子书阅读器",
   "scripts": {
@@ -10,5 +10,6 @@
   },
   "devDependencies": {
     "@tauri-apps/cli": "2.10.1"
-  }
+  },
+  "license": "MIT OR Apache-2.0"
 }

@@ -679,137 +679,6 @@ fn strip_fb2_inline_tags(s: &str) -> String {
     crate::util::html_to_plain(s)
 }
 
-fn simple_markdown_epub(text: &str, fallback_title: &str) -> Vec<u8> {
-    let mut sections = Vec::new();
-    let toc_flat: Vec<(u8, String, String)> = Vec::new();
-    let mut cur = String::new();
-    let mut cur_idx = 0usize;
-    let mut in_para = String::new();
-    let flush_para = |cur: &mut String, p: &mut String| {
-        if !p.trim().is_empty() {
-            cur.push_str("<p>");
-            cur.push_str(&crate::util::xml_escape(p.trim()));
-            cur.push_str("</p>\n");
-            p.clear();
-        }
-    };
-    let mut headings: Vec<(u8, String, usize)> = Vec::new();
-    for line in text.lines() {
-        let t = line.trim_end();
-        if let Some(hashes) = t.strip_prefix("###### ") {
-            flush_para(&mut cur, &mut in_para);
-            headings.push((6, hashes.to_string(), cur_idx));
-            cur.push_str(&format!("<h4>{}</h4>", crate::util::xml_escape(hashes)));
-        } else if let Some(rest) = t.strip_prefix("### ") {
-            flush_para(&mut cur, &mut in_para);
-            cur.push_str(&format!("<h3>{}</h3>", crate::util::xml_escape(rest)));
-        } else if let Some(rest) = t.strip_prefix("## ") {
-            flush_para(&mut cur, &mut in_para);
-            headings.push((2, rest.to_string(), cur_idx));
-            cur.push_str(&format!("<h2>{}</h2>", crate::util::xml_escape(rest)));
-        } else if let Some(rest) = t.strip_prefix("# ") {
-            flush_para(&mut cur, &mut in_para);
-            if !cur.trim().is_empty() {
-                cur_idx += 1;
-            }
-            headings.push((1, rest.to_string(), cur_idx));
-            cur.push_str(&format!("<h1>{}</h1>", crate::util::xml_escape(rest)));
-        } else if t.trim().is_empty() {
-            flush_para(&mut cur, &mut in_para);
-        } else {
-            if !in_para.is_empty() {
-                in_para.push(' ');
-            }
-            in_para.push_str(t.trim());
-        }
-    }
-    flush_para(&mut cur, &mut in_para);
-    sections.push(cur);
-    let title = headings
-        .iter()
-        .find(|(l, _, _)| *l == 1)
-        .map(|(_, s, _)| s.clone())
-        .unwrap_or_else(|| fallback_title.to_string());
-    let mut fumi_secs = Vec::new();
-    let mut flat = Vec::new();
-    // Build sections per level-1/2 boundary from headings by simple split on h1/h2 tags.
-    let full_html = sections.pop().unwrap_or_default();
-    let chunks = split_html_on_h12(&full_html);
-    for (i, chunk) in chunks.iter().enumerate() {
-        let p = format!("md/part{:03}.xhtml", i);
-        let mut content = fumi_text::document_head(&title, "zh", TXT_HORIZONTAL_CSS);
-        content.push_str(chunk);
-        content.push_str(fumi_text::DOCUMENT_TAIL);
-        fumi_secs.push(fumi_text::Section {
-            path: p.clone(),
-            content,
-        });
-    }
-    let mut search_from = 0usize;
-    for (level, label, _) in &headings {
-        // Find which chunk contains this heading text
-        let plain_label = label.clone();
-        for (ci, chunk) in chunks.iter().enumerate() {
-            if ci >= search_from
-                && crate::util::html_to_plain(chunk)
-                    .contains(&plain_label[..plain_label.len().min(20)])
-            {
-                flat.push((
-                    *level,
-                    plain_label.clone(),
-                    format!("md/part{:03}.xhtml", ci),
-                ));
-                search_from = ci;
-                break;
-            }
-        }
-    }
-    let toc = fumi_text::Package::toc_tree(&flat);
-    let pkg = fumi_text::Package {
-        title,
-        authors: Vec::new(),
-        language: "zh".into(),
-        sections: fumi_secs,
-        toc,
-        resources: Vec::new(),
-        page_progression: String::new(),
-    };
-    let _ = toc_flat;
-    pkg.to_epub()
-}
-
-fn split_html_on_h12(html: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let lower = html.to_ascii_lowercase();
-    let mut cuts = vec![0usize];
-    let mut i = 0usize;
-    while i < lower.len() {
-        if lower[i..].starts_with("<h1>") || lower[i..].starts_with("<h2>") {
-            if i > 0 {
-                cuts.push(i);
-            }
-        }
-        i += 1;
-    }
-    cuts.push(html.len());
-    cuts.sort();
-    cuts.dedup();
-    for w in cuts.windows(2) {
-        let a = w[0];
-        let b = w[1];
-        if a < b && b <= html.len() {
-            let s = &html[a..b];
-            if !s.trim().is_empty() {
-                out.push(s.to_string());
-            }
-        }
-    }
-    if out.is_empty() {
-        out.push(html.to_string());
-    }
-    out
-}
-
 fn find_calibre_binary() -> Option<PathBuf> {
     let home = std::env::var("HOME").unwrap_or_default();
     let mut candidates: Vec<String> = vec![
@@ -1259,7 +1128,7 @@ pub fn open_reflow_backing(
         "md" => {
             let raw = std::fs::read(path).map_err(|e| e.to_string())?;
             let (text, _) = decode_text_bytes(&raw);
-            simple_markdown_epub(&text, &clean_filename_title(path))
+            crate::markdown::build_markdown_epub(path, &text, &clean_filename_title(path))?
         }
         "fb2" => {
             let raw = std::fs::read(path).map_err(|e| e.to_string())?;
@@ -1430,6 +1299,30 @@ fn probe_for_library_inner(
                 page_count: 0,
                 cover_bytes,
                 has_cover,
+            })
+        }
+        "md" => {
+            let raw = std::fs::File::open(path)
+                .ok()
+                .and_then(|mut f| {
+                    use std::io::Read;
+                    let mut buf = vec![0u8; 512 * 1024];
+                    let n = f.read(&mut buf).ok()?;
+                    buf.truncate(n);
+                    Some(buf)
+                })
+                .unwrap_or_default();
+            let (text, _) = decode_text_bytes(&raw);
+            let (title, author, language) = crate::markdown::probe_markdown_metadata(&text, &clean_filename_title(path));
+            Ok(ProbeMeta {
+                format: "md".into(),
+                title: crate::util::polish_title_string(&title),
+                author,
+                language,
+                fixed_layout: false,
+                page_count: 0,
+                cover_bytes: None,
+                has_cover: false,
             })
         }
         "doc" => Ok(ProbeMeta {

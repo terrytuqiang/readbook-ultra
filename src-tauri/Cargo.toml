@@ -1,6 +1,6 @@
 [package]
 name = "readbook-ultra"
-version = "1.0.2"
+version = "1.0.3"
 description = "ReadBook Ultra - 极速、低占用、护眼的原生电子书阅读器"
 authors = ["ReadBook Ultra"]
 license = "MIT OR Apache-2.0"
@@ -41,6 +41,7 @@ fumi-mobi = { path = "../vendor/fumi/fumi-mobi" }
 fumi-office = { path = "../vendor/fumi/fumi-office" }
 fumi-text = { path = "../vendor/fumi/fumi-text" }
 ebook-rs = { version = "0.23.1", default-features = false }
+pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
 
 [target.'cfg(not(target_os = "macos"))'.dependencies]
 pdfium-render = { version = "0.9.8", default-features = true }

@@ -4,6 +4,28 @@
 
 ---
 
+## [1.0.3] - 2026-12-28
+
+本版本新增完整的 **Markdown 文件阅读能力**，补齐了开源许可合规文件与随包分发的第三方许可声明，并将版本号统一升级为 **1.0.3**（Windows 与 macOS 共用核心代码同步生效）。
+
+### 一、Markdown（`.md` / `.markdown`）升级为完整阅读功能
+- **解析引擎**：新增独立模块 `src-tauri/src/markdown.rs`，引入 MIT 许可的 `pulldown-cmark` 0.13（CommonMark + GFM 表格、任务列表、删除线、脚注），替换原先仅识别 `#`/`##`/`###` 标题并把其余行拼成普通段落的 `simple_markdown_epub`。
+- **元数据与书库信息**：支持 YAML front matter（`title`、`author`、`lang`/`language`），导入书库时即可提取文档标题与作者（无 front matter 时回退首个 H1 再回退文件名），UTF-8/UTF-16 BOM 与中文编码沿用 `decode_text_bytes`。
+- **目录与章节**：为全部 H1–H6 标题生成稳定锚点 `id` 并构建多层级侧边栏目录；默认保持单个主标题文档的连续阅读流（避免把每个 `##` 小节切成碎页），包含多个 H1 或超大长文时自动按章分节并正确关联目录跳转。
+- **本地图片嵌入与安全**：Markdown 中引用的本地相对图片（支持中文名、带空格与百分号编码路径）按规范化路径去重后内嵌到转换产物的 `md-images/` 资源目录，复用现有 `rbres` 资源协议离线显示；不自动加载远程追踪图片（改为可点击链接）；每节内容均经过与阅读会话完全一致的 `clean_section_html` 安全清洗（剥离 `<script>`、`<iframe>`、`on*` 事件属性与 `javascript:` 链接）。
+- **排版适配**：任务列表渲染为跨平台可见的 `☑`/`☐` 标记（阅读器 HTML 清洗器默认会移除 `<input>` 表单元素，故不使用 checkbox 控件）；开启 Markdown 文档时阅读器自动使用左对齐、取消段落首行缩进、保留代码等宽字体与代码块底纹（初始样式 `buildReaderCss` 与动态调整 `applySettings` 均已同步）。
+- **文件关联**：`tauri.conf.json` 中将 `.md` 从 FB2 条目中拆出，为 `.md` 与 `.markdown` 注册独立的 Markdown 文件关联（`text/markdown`）；书库导入对话框、拖拽导入、「打开文件直接读」均已覆盖；空书库格式标签中补充 Markdown 展示。
+- **测试**：`markdown.rs` 内置 8 个单元测试（front matter、GFM 渲染、全级别目录、多 H1 分章、XSS 清洗、本地图片嵌入去重与缺失回退、空正文兜底等），新增 `src-tauri/tests/markdown_formats.rs` 端到端集成测试（probe → 转换内部 EPUB → 章节清洗 → 嵌入图片经资源读取链验证）。
+
+### 二、开源许可合规补齐
+- **许可证文本落地**：根目录新增 `LICENSE-MIT`（`Copyright (c) 2026 terrytuqiang`）、`LICENSE-APACHE` 与供安装器展示的合并版 `LICENSE`；`package.json` / `package-lock.json` 补充 `"license": "MIT OR Apache-2.0"`；`tauri.conf.json` 配置 `bundle.licenseFile`、`bundle.copyright`，GitHub 可自动识别 MIT OR Apache-2.0 双许可。
+- **第三方声明随包与软件内查看**：新增 `scripts/generate_third_party_notices.py`（生成时显式使用 UTF-8 字节解码，避免中文 Windows 默认 GBK 导致 `cargo metadata` 解析失败），生成 `THIRD_PARTY_LICENSES.txt`；该文件通过 `bundle.resources` 进入 NSIS 安装目录与 macOS `.app` 资源目录，并通过内嵌字符串命令 `get_license_notices` 在软件内「关于与开源许可」弹窗中离线展示（设置弹窗底部与阅读器更多菜单均提供入口）。
+- **依赖许可护栏**：新增 `deny.toml`（cargo-deny 许可白名单，拒绝 GPL/AGPL/LGPL/SSPL，显式允许 `Unicode-3.0` 与弱传染 `MPL-2.0` 并记录原因）。
+- **外部程序边界保持**：继续不捆绑、不链接 Calibre 与 MuPDF，仅作为独立外部程序调用用户自装的 `ebook-convert`；PDFium 的 `pdfium-LICENSE.txt` 与 `pdfium-licenses/` 完整保留随包分发。
+
+### 三、版本与分支同步
+- `src-tauri/Cargo.toml`、`Cargo.lock`、`src-tauri/tauri.conf.json`、`package.json`、`package-lock.json` 版本统一更新为 **1.0.3**。Windows 版以普通用户模式（`asInvoker` / NSIS `currentUser`）构建与验证。
+
 ## [1.0.2] - 2026-12-27
 
 本次版本针对桌面使用反馈集中的三项交互问题进行了根因修复，**Windows 与 macOS 同步修改**，并将版本号统一升级至 **1.0.2**。

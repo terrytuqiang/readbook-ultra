@@ -7,7 +7,7 @@
   const logErr = (e) => { try { window.RBApi.log('error', String(e && e.message || e)); } catch (_) {} };
   const fixCoverUrl = (u) => (window.RBApi && window.RBApi.fixProtocolUrl) ? window.RBApi.fixProtocolUrl(u) : u;
   const PC = () => window.RBPagerCore;
-  const settings = () => window.RBApp.settings;
+  const settings = () => { const s = window.RBApp.settings || {}; const f = String((S.info && S.info.format) || "").toLowerCase(); return (f === "md" || f === "markdown") ? Object.assign({}, s, { isMarkdown: true }) : s; };
   const palette = () => window.RBTheme.palette(settings());
   const pageCountPdf = () => (S.info && S.info.pdf && S.info.pdf.pageCount) || (S.info && S.info.pageCount) || (S.info && S.info.sections ? S.info.sections.length : 1) || 1;
   const secList = () => (S.info && S.info.sections) || [];
@@ -581,7 +581,7 @@ function afterPosition(saveIt){if(!S.active)return;applySummary(calcSummary());t
     }catch(err){logErr(err);}})();});
   }
   function bookPath(){const b=(window.RBApp.books||[]).find(x=>x.id===S.info.bookId);return S.info.path||(b&&b.path)||'';}
-  async function onAction(name){try{if(name==='export-md'||name==='export-json'){if(S.marks)await S.marks.exportData(name==='export-md'?'md':'json');return;}if(name==='shortcuts'){window.RBApp.showShortcuts();return;}
+  async function onAction(name){try{if(name==='export-md'||name==='export-json'){if(S.marks)await S.marks.exportData(name==='export-md'?'md':'json');return;}if(name==='shortcuts'){window.RBApp.showShortcuts();return;}if(name==='licenses'){window.RBApp.showLicenses();return;}
     const path=bookPath();if(name==='reveal-finder'||name==='external-open'||name==='open-kindle'){if(!path){window.RBApp.toast('找不到书籍文件路径','error',3000);return;}const cmd=name==='reveal-finder'?'reveal_in_finder':(name==='external-open'?'open_with_external':'open_in_kindle');try{await invoke(cmd,{path});}catch(e){window.RBApp.toast(String(e&&e.message||e),'error',4000);}return;}
     if(name==='calibre-convert'){if(!path){window.RBApp.toast('找不到书籍文件路径','error',3000);return;}window.RBApp.toast('正在调用本机 Calibre 转换…','info',5000);try{const res=await invoke('convert_with_calibre',{path,password:null}),epubPath=typeof res==='string'?res:(res&&(res.epubPath||res.path));if(!epubPath)throw new Error('Calibre 未返回 EPUB 路径');if(window.RBApp.openBookById)await window.RBApp.openBookById(S.info.bookId,{path:epubPath,addToLibrary:false});}catch(e){window.RBApp.toast(String(e&&e.message||e),'error',6000);}}
   }catch(e){logErr(e);}}

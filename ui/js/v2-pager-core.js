@@ -61,9 +61,9 @@
     const ps = Number.isFinite(Number(s.paragraphSpacing)) ? Number(s.paragraphSpacing) : 0.75;
     const ls = Number.isFinite(Number(s.letterSpacing)) ? Number(s.letterSpacing) : 0.02;
     const fw = Number(s.fontWeight) || 400;
-    const align = s.textAlign === 'left' ? 'left' : 'justify';
+    const align = (s.textAlign === 'left' || s.isMarkdown) ? 'left' : 'justify';
     const bright = (1 - (Number(s.imageDim) || 0) / 100 * 0.75).toFixed(3);
-    const indentCss = s.textIndent ? '.rb-flow p,.rb-scroll-inner p{text-indent:2em}' : '.rb-flow p,.rb-scroll-inner p{text-indent:0}';
+    const indentCss = (s.textIndent && !s.isMarkdown) ? '.rb-flow p,.rb-scroll-inner p{text-indent:2em}' : '.rb-flow p,.rb-scroll-inner p,.rb-flow li p,.rb-scroll-inner li p{text-indent:0!important}';
     const ffRule = ff ? `font-family:${ff} !important;` : `font-family:inherit;`;
     const vertFlow = vertical ? 'writing-mode:vertical-rl;' : '';
     return `
@@ -138,6 +138,7 @@ body.rb-scroll-mode .rb-fold-zone{display:none}
 .rb-scroll-inner{max-width:min(var(--rb-scroll-w,760px), calc(100% - 40px));margin:0 auto;padding:var(--rb-pad-y) 0 80px;font-size:var(--rb-font-size);line-height:var(--rb-line-height);letter-spacing:var(--rb-letter-spacing);font-weight:var(--rb-font-weight);text-align:var(--rb-text-align);color:var(--rb-fg);cursor:text;user-select:text;-webkit-user-select:text}
 body.rb-vertical-scroll .rb-scroll-view{overflow-x:auto;overflow-y:hidden}
 body.rb-vertical-scroll .rb-scroll-inner{writing-mode:vertical-rl;max-width:none;width:calc(100% - 40px);height:auto;min-height:calc(100vh - var(--rb-pad-y) * 2);padding:var(--rb-pad-y) 0}
+${s.isMarkdown ? '.rb-flow code,.rb-scroll-inner code{font-family:Consolas,"Cascadia Mono","SFMono-Regular",ui-monospace,monospace!important;font-size:.9em}.rb-flow pre code,.rb-scroll-inner pre code{font-size:inherit;background:transparent!important;padding:0}.rb-flow li,.rb-scroll-inner li{margin:.25em 0;text-indent:0!important}.rb-flow li p,.rb-scroll-inner li p{margin:.15em 0 .35em 0!important}.rb-flow th,.rb-scroll-inner th{background-color:rgba(127,127,127,.08)!important;font-weight:600}.rb-flow hr,.rb-scroll-inner hr{border:0;border-top:1px solid rgba(128,128,128,.35);margin:1.5em 0}.rb-md-check{display:inline-block;min-width:1.15em;margin-right:.2em;color:var(--rb-muted)}.rb-md-check.checked{color:var(--rb-accent)}' : ''}
 `;
   }
 
