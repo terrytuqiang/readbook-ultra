@@ -3,7 +3,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT="$(pwd)"
-python3 scripts/make_demo_samples.py /tmp/rb-ultra-samples >/dev/null
+export RB_E2E_SAMPLES_DIR="/tmp/rb-ultra-samples"
+python3 scripts/make_demo_samples.py "$RB_E2E_SAMPLES_DIR" >/dev/null
 
 EXTRA_JSON="$(python3 - <<'PY'
 import os, json

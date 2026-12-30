@@ -2,7 +2,7 @@
 
 > 为阅读而生，而非为管理而生 —— **秒开、轻盈、护眼、有翻书的手感。**
 
-ReadBook Ultra 是一款使用 **Rust + Tauri 2** 开发的本地电子书阅读器（macOS 使用系统 WKWebView，Intel x86_64 原生 Mach-O，主程序约 12.9 MB，DMG 安装包约 5.7 MB；Windows 10/11 使用系统 WebView2）。
+ReadBook Ultra 是一款使用 **Rust + Tauri 2** 开发的本地电子书阅读器（macOS 使用系统 WKWebView，Intel x86_64 原生 Mach-O，1.0.4 主程序约 12.92 MiB、DMG 安装包约 6.03 MiB；Windows 10/11 使用系统 WebView2）。
 
 它针对当前阅读器常见痛点设计：Electron 阅读器捆绑 Chromium 内存动辄上 GB、PDF 阅读器只抽纯文本丢版面、Kindle 格式支持停留在 2009 年的假解析、批注重排后漂移、退出重开丢进度。
 
@@ -11,7 +11,7 @@ ReadBook Ultra 是一款使用 **Rust + Tauri 2** 开发的本地电子书阅读
 ## 立即打开与安装
 
 - **已安装到应用程序目录**：`/Applications/ReadBook Ultra.app`（已做 ad-hoc 签名并通过 `codesign --verify --deep` 校验，无 App Sandbox，直接双击即可运行）。
-- **DMG 安装镜像**：`src-tauri/target/release/bundle/dmg/ReadBook Ultra_1.0.1_x64.dmg`
+- **DMG 安装镜像**：`src-tauri/target/release/bundle/dmg/ReadBook Ultra_1.0.4_x64.dmg`（GitHub Release 上传后文件名为 `ReadBook.Ultra_1.0.4_x64.dmg`）
 - **从 GitHub 下载 DMG 后的首次打开**：因为本地构建未使用 Apple 开发者证书公证，浏览器下载后 macOS 会加上隔离属性。拖入“应用程序”后请在 Finder 中右键点“打开”，或在终端执行一次 `xattr -cr "/Applications/ReadBook Ultra.app"` 再双击即可正常运行。
 （已经 `hdiutil` 挂载验证，拖入 Applications 即可）。
 - **首次开箱体验**：作者本机已安装的副本里预置了若干本地无 DRM 书籍；从 Release 下载安装或自行编译的全新应用书库初始为空，可直接导入自己的书籍。若想快速体验全部格式，可运行 `python3 scripts/make_showcase_books.py /tmp/rb-demo-books` 生成原创演示 EPUB 与 PDF 后导入。点击「导入」、把文件/文件夹拖进窗口或在 Finder 右键“打开方式”均可继续添加书籍。
@@ -87,7 +87,7 @@ Windows 端安装后（NSIS 按当前用户安装，默认目录 `%LOCALAPPDATA%
 | 格式 | 支持程度 | 实现说明与边界 |
 |---|---|---|
 | **EPUB 2 / 3** | 完整支持（无 DRM） | mmap 原文件、先读 ZIP 中央目录与 OPF/NCX/NAV；章节与图片懒加载；支持目录层级、内嵌图片、IDPF/Adobe 标准内嵌字体解混淆、封面提取、超大 HTML 自动切虚拟小节。带 `encryption.xml` 加密的 DRM EPUB 明确拒绝并给出提示。 |
-| **PDF** | 完整支持 | macOS 调用系统 **PDFKit**；Windows 调用 **PDFium**（随安装包分发的 `pdfium.dll`），均按原版面渲染为位图经自定义 `rbpdf` 二进制协议传给 `<img>`（Windows 默认传输免压缩 BMP 以省去 PNG 编解码开销，另支持 `fmt=png`），保留原图表与排版；专用工作线程 + 48 页 LRU 缓存 + 邻页低优先级预取；支持大纲目录、密码解锁、全文搜索及页面命中高亮框、单页/双页/连续滚动、缩放、旋转、裁白边。 |
+| **PDF** | 完整支持 | macOS 调用系统 **PDFKit**；Windows 调用 **PDFium**（随安装包分发的 `pdfium.dll`），均按原版面渲染为位图经自定义 `rbpdf` 二进制协议传给 `<img>`（Windows 默认传输免压缩 BMP 以省去 PNG 编解码开销，另支持 `fmt=png`），保留原图表与排版；专用工作线程 + 按字节预算淘汰的 LRU 缓存（默认 128 MiB、条目上限 128，可用 `RB_PDF_CACHE_MB` 在 32–1024 MB 间调整，Windows PDFium 与 macOS PDFKit 一致）+ 上限 32 页且自动去重的邻页低优先级预取；支持大纲目录、密码解锁、全文搜索及页面命中高亮框、单页/双页/连续滚动、缩放、旋转、裁白边。 |
 | **MOBI / PRC** | 完整支持（无 DRM） | 纯 Rust 解析 PalmDB/PalmDOC 压缩（含 HUFF/CDIC）、EXTH 元数据、`filepos`/`recindex` 链接与图片、目录索引，转换为合法 CRC32 的内部 EPUB 缓存落盘并 **mmap**，二次打开毫秒级。自动从 `《书名》...作者：xxx` 文件名智能清洗标题与作者。 |
 | **AZW / AZW3 (KF8)** | 完整支持（无 DRM） | 支持纯 KF8 与 MOBI6+KF8 合体（BOUNDARY）书、HUFF/CDIC 解压、SKEL/FRAG 碎片骨架重组、`kindle:pos`/`embed`/`flow` 引用重写、内嵌字体 FONT 解压与解混淆。 |
 | **TXT** | 完整支持 | BOM 识别（UTF-8/16/32）→ 严格 UTF-8 → `chardetng` + GB18030 回退，支持 GBK/GB2312/BIG5 等中文编码（实测无乱码）；智能识别“第X章/回”等目录并去假目录页；**默认横排**，也可手动切竖排。 |
@@ -165,18 +165,18 @@ Windows 端安装后（NSIS 按当前用户安装，默认目录 `%LOCALAPPDATA%
 
 打包与安装产物：
 - 项目内 `.app`：`src-tauri/target/release/bundle/macos/ReadBook Ultra.app`
-- DMG：`src-tauri/target/release/bundle/dmg/ReadBook Ultra_1.0.1_x64.dmg`
+- DMG：`src-tauri/target/release/bundle/dmg/ReadBook Ultra_1.0.4_x64.dmg`
 
 ### 自动化测试说明
 
 - **Rust 测试**（`make test` 或 `cargo test --release`）：覆盖数据库 CRUD 与进度重开持久化、标准 CRC32 向量、合成 DRM MOBI/KFX 与 `encryption.xml` EPUB 拒绝、GBK/UTF-8 TXT 切章、真实样本解析与搜索基准、PDFKit 渲染与搜索坐标。真实样本默认目录为 `$HOME/Documents/Books`（也可通过环境变量 `RB_TEST_BOOKS_DIR` 指定；`RB_TEST_DOCX` 可额外指定 DOCX 测试稿，`RB_TEST_PDF` 指定 37 页中文测试 PDF；不存在的可选样本自动跳过，基础编码/CRC/DRM/SQLite 测试不依赖外部文件）。
-- **真实 WKWebView E2E（15 个场景）**：运行 `./scripts/run_e2e.sh` 即可一键执行——脚本先调用 `scripts/make_demo_samples.py` 生成确定性的原创 EPUB/DOCX/GBK TXT/PDF 测试样本，并自动在本机书目录（若存在）寻找可选 AZW3/MOBI 样本通过环境变量 `RB_E2E_EXTRA_PATHS` 注入；覆盖书库、翻页动画、护眼主题、书签持久化、选区高亮、笔记抽屉、搜索、脚注、PDF 渲染、Kindle 真解析、DOCX/GBK、进度恢复、系统字体切换、鼠标滚轮翻页与节流等场景。随后用隔离的临时数据库目录启动应用，驱动真实界面并输出逐项 PASS/FAIL 报告。应用只有设置了环境变量 `RB_E2E=1` 才会启用测试脚本注入与 `e2e_snapshot` 离屏截图能力；正常双击启动不会执行任何外部脚本。
+- **真实 WKWebView E2E（16 个场景）**：运行 `./scripts/run_e2e.sh` 即可一键执行——脚本先调用 `scripts/make_demo_samples.py` 生成确定性的原创 EPUB/DOCX/GBK TXT/PDF 测试样本，并自动在本机书目录（若存在）寻找可选 AZW3/MOBI 样本通过环境变量 `RB_E2E_EXTRA_PATHS` 注入；覆盖书库、翻页动画、护眼主题、书签持久化、选区高亮、笔记抽屉、搜索、脚注、PDF 渲染、Kindle 真解析、DOCX/GBK、进度恢复、系统字体切换、鼠标滚轮翻页与节流、内嵌窗口控制按钮与最大化/最小化状态同步、弹层 × 与面板外（含 iframe 正文）点击关闭、字体即选即用等场景。随后用隔离的临时数据库目录启动应用，驱动真实界面并输出逐项 PASS/FAIL 报告。应用只有设置了环境变量 `RB_E2E=1` 才会启用测试脚本注入与 `e2e_snapshot` 离屏截图能力；正常双击启动不会执行任何外部脚本。
 - **重拍 README 截图**：运行 `./scripts/capture_screenshots.sh`，脚本通过 `scripts/make_showcase_books.py` 生成纯原创几何封面示例书并离屏截取 9 张界面功能图到 `docs/screenshots/`。
 
 ## 数据与缓存位置
 
 - **SQLite 数据库（WAL 模式）**：`~/Library/Application Support/com.readbookultra.reader/readbook-ultra.db`（书籍索引、阅读进度、书签、高亮、笔记、页数缓存、全局设置）。
-- **转换缓存与封面缩略图**：`~/Library/Caches/com.readbookultra.reader/`（`converted/` 存放转换后的无压缩内部 EPUB 供 mmap 秒开，`covers/` 存放 360×500 JPEG 封面缩略图，`frontend.log` 为前端错误日志）。
+- **转换缓存与封面缩略图**：`~/Library/Caches/com.readbookultra.reader/`（`converted/` 存放压缩转换的内部 EPUB（`conv3-*.epub`，`mimetype` 不压缩、正文 deflate），默认总容量上限 512 MiB、超出按最近最少使用清理，可用 `RB_CONVERT_CACHE_MB` 调整；`covers/` 存放 360×500 JPEG 封面缩略图，`frontend.log` 为前端错误日志）。
 - **隐私与本地性**：完全本地离线运行，不上传任何书籍内容或阅读记录，不追踪；引用原文件路径，移除书库记录不删除原文件。
 
 ## 性能数据摘要（本机实测，详见 docs/BENCHMARKS.md）
@@ -185,13 +185,13 @@ Windows 端安装后（NSIS 按当前用户安装，默认目录 `%LOCALAPPDATA%
 - 11.4–13.4 MB 大型 MOBI：首开含转换 **~0.95 s**，缓存二开 **0.33–0.41 s**，50 条搜索命中 **~5.8 ms**。
 - 8.5 MB 大 TXT（自动切出 2009 章）：首开转换 **2.18 s**，缓存二开 **152 ms**，单章读取 **0.01 ms**，搜索 **1.1 ms**。
 - 8.5 MB TXT 之外的标准 EPUB（《地下铁道》）：整书会话打开 **0.6 ms**；18.7 MB 解压 HTML 的巨型单文件 EPUB 自动切为 122 个虚拟小节，打开不到 1 秒。
-- 书库静置总 RSS（含 3 个 macOS 系统 WebKit 辅助进程）约 **303 MB**（主 Rust 进程 RSS 约 107 MB）；主可执行文件 **12.9 MB**、DMG **5.7 MB**。
+- 书库静置总 RSS（1.0.1 含 3 个 macOS 系统 WebKit 辅助进程的基准记录，详见基准文档）约 **303 MB**（主 Rust 进程 RSS 约 107 MB）；1.0.4 主可执行文件 **12.92 MiB**、DMG **6.03 MiB**。
 
 ## 架构与目录结构
 
 - `src-tauri/src/formats.rs`：魔数/扩展格式识别、DRM 预检、Kindle PalmDB/EXTH 快速探测、MOBI/AZW3/Office/TXT/KFX 转无压缩缓存 EPUB、封面提取与编码识别。
 - `src-tauri/src/session.rs`：mmap 后端抽象、虚拟小节切分（>700KB 大 HTML 切片为 ~100KB 小节）、`SourceBodyCache` 源文复用缓存、TOC 映射、多线程并行书内搜索、PDF 会话封装。
-- `src-tauri/src/pdf_engine.rs`：PDFKit 专用 `rb-pdfkit-worker` 串行线程、页面 PNG 渲染与 LRU、大纲/页标签/搜索高亮框、密码解锁。
+- `src-tauri/src/pdf_engine_macos.rs`（macOS PDFKit）与 `src-tauri/src/pdf_engine_pdfium.rs`（Windows PDFium）：专用 `rb-pdfkit-worker` / PDFium 串行工作线程、页面渲染与按字节预算淘汰的 LRU 缓存（默认 128 MiB，可用 `RB_PDF_CACHE_MB` 调整）及 32 页去重预取队列、大纲/页标签/搜索高亮框、密码解锁。
 - `src-tauri/src/db.rs` / `cover.rs` / `protocol.rs` / `commands.rs` / `lib.rs`：SQLite WAL 数据层、封面 JPEG 缩略缓存、`rbres://` 与 `rbpdf://` 自定义协议、全部异步 Tauri 命令与 `RunEvent::Opened` 文件关联处理。
 - `ui/`：无框架原生 HTML/CSS/JS 前端（`v2-api.js` 桥接与主题、`v2-library.js` 书库、`v2-pager-core.js` 多栏测量、`v2-stage.js` 3D 翻页舞台、`v2-pdf.js` PDF 视图、`v2-marks.js` 书签/高亮/笔记、`v2-controls.js` 设置与工具栏、`v2-reader*.js` 阅读器壳层）。
 - `vendor/fumi/`：固定 commit `ef85c2bc…` 内嵌的纯 Rust 解析库（MIT OR Apache-2.0），本地补丁（真实 IEEE CRC32、`dcterms:modified`、标识符后缀、纯路径依赖）与许可证见 `vendor/fumi/PROVENANCE.md` 与 `LICENSE-*`。

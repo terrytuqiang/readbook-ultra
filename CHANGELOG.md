@@ -8,7 +8,7 @@
 
 ### Changed（性能与资源占用专项优化）
 
-- **PDF 位图缓存按字节预算控制（A1）**：`pdf_engine_pdfium.rs` 的 LRU 从固定 48 页条数改为按字节预算淘汰（默认 128 MiB，可用 `RB_PDF_CACHE_MB` 调整），同时受条目数上限 128 保护；删除替换键时不再重复累计字节；预取队列上限从 512 收紧到 32 页、自动去重并跳过已在缓存中的页；渲染结果以 `Arc<Vec<u8>>` 入缓存避免插入时多复制一份大缓冲。
+- **PDF 位图缓存按字节预算控制（A1）**：`pdf_engine_pdfium.rs`（Windows）与 `pdf_engine_macos.rs`（macOS PDFKit，本次随 macOS 1.0.4 构建同步移植）的 LRU 从固定 48 页条数改为按字节预算淘汰（默认 128 MiB，可用 `RB_PDF_CACHE_MB` 调整），同时受条目数上限 128 保护；删除替换键时不再重复累计字节；预取队列上限从 512 收紧到 32 页、自动去重并跳过已在缓存中的页；渲染结果以 `Arc<Vec<u8>>` 入缓存避免插入时多复制一份大缓冲。
 - **内部转换 EPUB 压缩与缓存治理（A2）**：`fumi-core` 新增 `write_epub_entries`（`mimetype` 首项保持 method 0 不压缩以满足 EPUB 规范，其余文本条目 deflate 压缩，压不小反而变大的条目自动回退 stored），转换产物统一走压缩写入；转换缓存命名升级为 `conv3-` 前缀，新增 `prune_converted_cache` 按最近修改时间 LRU 控制缓存目录总容量（默认 512 MiB，可用 `RB_CONVERT_CACHE_MB` 调整），写入后自动清理，命中缓存时刷新修改时间，并顺带清理历史未压缩 `conv2-*` 缓存；仅处理 `conv2-*.epub` / `conv3-*.epub`，不影响目录内任何其他文件。
 - **冷启动与外部打开体验（B3）**：`tauri.conf.json` 与 `tauri.windows.conf.json` 窗口初始 `visible: false`；前端初始化并行拉取 `get_settings` 与 `app_start_info`；存在命令行/外部打开路径时优先进入阅读器（书库列表并发加载），普通启动并行加载书库与书签；窗口等首屏数据就绪并经过两次 `requestAnimationFrame` 绘制后再通过 `window_action("show")` 显示，消除空壳等待；Rust 端保留 4 秒兜底显示（避开 `RB_E2E` 测试模式）。
 - **第三方许可全文按需读取（B4）**：`get_license_notices` 改为运行时从 `resource_dir`、可执行文件同级目录及开发目录按序读取 `THIRD_PARTY_LICENSES.txt`，不再 `include_str!` 内嵌 1.08 MB 全文进二进制；读不到文件时回退到内置简短说明 + MIT 全文，`LICENSE-MIT` / `LICENSE-APACHE` 文本仍在软件内可直接查看。
@@ -19,6 +19,15 @@
 - 集成测试：`markdown_formats` 3 / 3、`cache_perf_tests` 1 / 1（验证 `mimetype` 不压缩 + 正文 deflate、zip 可读、正文无损、缓存命中与清理，并通过 Python 标准库 `zipfile.testzip()` 独立 CRC 校验）、原有 `integration_formats` 9 / 9 通过（Word COM 自动化项因沙箱禁跨进程命名管道跳过）。
 - 运行时实测（`CreateProcess` 隔离环境直接启动，不依赖 ShellExecute）：外部传入 `.md` 冷启动自动直接进入阅读器并完整渲染 Markdown 与任务列表；窗口在首屏内容就绪后才显示（A/B 同条件测试中 1.0.4 窗口可见时间与书库就绪时间分别为 711/708 ms、895/892 ms，重合一致，消除 1.0.3 先出空壳界面的等待）；书库空闲总私有内存约 167–168 MB（主 Rust 进程约 7.2–7.4 MB）；`get_license_notices` 在软件内实时返回 1,080,921 字符磁盘全文。
 - 实测主程序体积由 18,698,240 字节降至 17,699,328 字节（减少 998,912 字节，约 1 MB）。
+
+### macOS 1.0.4 发布验收记录（x86_64 Intel Mac，PDFKit / WKWebView）
+
+- **macOS PDFKit 同步 A1**：`pdf_engine_macos.rs` 原先仍为固定 48 条缓存与 512 页预取队列，本次移植为默认 128 MiB（`RB_PDF_CACHE_MB` 可调 32–1024 MB）、条目上限 128 的字节预算 LRU，以及上限 32 页、跳过已缓存页且队列去重的预取队列；新增 7 个单元测试覆盖字节记账、替换键不重复计数、LRU 顺序、超大页驻留、会话字节回收与预取队列上限/去重。
+- **E2E 测试脚本修复**：`scripts/run_e2e.sh` 显式导出 `RB_E2E_SAMPLES_DIR=/tmp/rb-ultra-samples`，修复 macOS `std::env::temp_dir()`（`$TMPDIR`）与 `/tmp` 不一致导致 E2E 找不到样本目录的问题。
+- `cargo test --release` **35 / 35 通过、0 失败**（22 个单元测试含 7 个新缓存/预取测试与真实 37 页中文 PDF 的 PDFKit 测试、1 个 `cache_perf_tests`、9 个 `integration_formats`、3 个 `markdown_formats`）。
+- 真实 WKWebView E2E `./scripts/run_e2e.sh`：**16 / 16 全部通过**（含第 16 项内嵌窗口控制按钮、最大化/还原与最小化状态同步、弹层 × 与面板外点击关闭、字体即选即用），并核读书架与阅读器截图无布局遮挡。
+- 独立运行验收：书库关闭按钮点击后进程以退出码 **0** 退出（约 3.0s）；阅读器关闭按钮点击后以退出码 **0** 退出；外部 `.md` 命令行冷启动**窗口可见且直达阅读器**（标题、任务列表、脚注、代码块渲染正确）；`get_license_notices` 返回版本 `1.0.4` 并从 `.app` 的 `Contents/Resources/THIRD_PARTY_LICENSES.txt` 读取完整 **1,080,921** 字符第三方许可全文；DMG 挂载校验版本（1.0.4）/签名（`codesign --verify --deep --strict`）/许可资源并拷贝到独立目录卸载 DMG 后，普通模式（非 `RB_E2E`）启动 6 秒保持存活且功能正常。
+- 产物体积：x86_64 主程序 `13,551,680` 字节（12.92 MiB），DMG `6,321,847` 字节（6.03 MiB，ad-hoc 签名）。内存优化机制由单测验证；当前沙箱环境限制 `vmmap`/`task_for_pid`，未填报无法实测的内存数值。
 
 ---
 ## [1.0.3] - 2026-12-28
